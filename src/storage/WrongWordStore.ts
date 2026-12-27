@@ -10,7 +10,7 @@ export interface RecordWrongOptions {
 }
 
 function escapeTableCell(value: string): string {
-  return value.replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|').trim()
+  return value.replace(/[\r\n]+/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').trim()
 }
 
 /**
@@ -143,7 +143,7 @@ export class WrongWordStore {
             ? `/${rec.ukphone}/`
             : ''
       const trans = escapeTableCell(rec.trans.join('; '))
-      const safeName = escapeTableCell(rec.name)
+      const safeName = escapeTableCell(rec.name).replace(/\*/g, '\\*')
       const safeMeta = escapeTableCell(phoneOrNotation)
       const safeDict = escapeTableCell(rec.dictName)
       lines.push(`| ${idx + 1} | **${safeName}** | ${safeMeta} | ${trans} | ${rec.wrongCount} | ${safeDict} |`)

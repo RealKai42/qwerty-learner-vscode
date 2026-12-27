@@ -10,26 +10,33 @@ export interface InputInterceptorHooks {
   onFallbackToDocumentEdit?: (reason: string) => void
 }
 
-interface PendingDeletion {
-  uri: vscode.Uri
-  line: number
-  character: number
+interface PendingInsertion {
+  id: number
+  uriStr: string
+  startOffset: number
+  length: number
   text: string
 }
+
+const PURE_NEWLINE_INDENT_RE = /^[\r\n]+[ \t]*$/
 
 /**
  * Manages typing interception while Qwerty Learner is active.
  * - Preferred mode (`typeCommand`): dynamically registers VS Code's `type` command ONLY when active
- *   and disposes it immediately when paused. Leaves documents 100% untouched (no dirty state, no undo pollution).
- * - Automatic fallback (`documentEdit`): if another extension (e.g. VSCodeVim) already owns `type`,
- *   seamlessly falls back to active-editor-only `onDidChangeTextDocument` interception with exact-text
- *   verified deletion (never corrupts user source code during fast typing or background edits).
+ *   and disposes it immediately when paused. Leaves documents 100% untouched.
+ * - Automatic fallback (`documentEdit`): tracks exact 1D document character offsets of inserted
+ *   text and deterministically rebases/invalidates them on every intervening edit (Backspace,
+ *   multi-cursor, Vim chords, Undo, or our own queued deletions). Never performs fuzzy scanning
+ *   into pre-existing source code.
  */
 export class InputInterceptor implements vscode.Disposable {
   private typeCommandDisposable: vscode.Disposable | null = null
   private docChangeDisposable: vscode.Disposable | null = null
   private activeStrategy: 'none' | 'typeCommand' | 'documentEdit' = 'none'
   private deleteQueue: Promise<void> = Promise.resolve()
+  private pendingInsertions: PendingInsertion[] = []
+  private nextInsertionId = 1
+  private sessionGen = 0
 
   constructor(private readonly hooks: InputInterceptorHooks) {}
 
@@ -52,6 +59,7 @@ export class InputInterceptor implements vscode.Disposable {
           return
         }
         const text = args?.text ?? ''
+        if (PURE_NEWLINE_INDENT_RE.test(text)) return
         for (const ch of text) {
           // Ignore newline/tab so Enter/Tab don't count as accidental typos
           if (ch === '\n' || ch === '\r' || ch === '\t') continue
@@ -72,6 +80,8 @@ export class InputInterceptor implements vscode.Disposable {
   }
 
   public stop(): void {
+    this.sessionGen += 1
+    this.pendingInsertions = []
     if (this.typeCommandDisposable) {
       this.typeCommandDisposable.dispose()
       this.typeCommandDisposable = null
@@ -89,9 +99,18 @@ export class InputInterceptor implements vscode.Disposable {
 
   private activateDocumentEditMode(): void {
     this.activeStrategy = 'documentEdit'
+    const gen = this.sessionGen
+
     this.docChangeDisposable = vscode.workspace.onDidChangeTextDocument((e) => {
+      if (gen !== this.sessionGen || e.contentChanges.length === 0) return
+
+      const uriStr = e.document.uri.toString()
+
+      // Step 1: ALWAYS rebase or invalidate existing pending insertions against every edit on this document
+      // (including Backspace, Undo/Redo, Vim chords, multi-cursor shifts, and our own WorkspaceEdit deletions).
+      this.rebasePendingInsertions(uriStr, e.contentChanges)
+
       if (this.hooks.isReadOnly()) return
-      if (e.contentChanges.length === 0) return
 
       // Ignore Undo / Redo operations so history navigation is never treated as typing
       if (
@@ -103,34 +122,59 @@ export class InputInterceptor implements vscode.Disposable {
 
       // Only intercept the currently focused editor (ignore background/formatter/other-tab edits)
       const activeDoc = vscode.window.activeTextEditor?.document
-      if (!activeDoc || activeDoc.uri.toString() !== e.document.uri.toString()) return
-
-      const { uri } = e.document
-      if (shouldIgnoreDocumentScheme(uri.scheme)) return
+      if (!activeDoc || activeDoc.uri.toString() !== uriStr) return
+      if (shouldIgnoreDocumentScheme(e.document.uri.scheme)) return
 
       // Only intercept pure insertions (rangeLength === 0, text.length > 0).
-      // Our own WorkspaceEdit deletions produce text === '' so they are naturally ignored without muting real keystrokes.
-      const insertions = e.contentChanges.filter((change) => change.rangeLength === 0 && change.text.length > 0)
-      if (insertions.length === 0) return
+      // Apply contentChanges sequentially so same-event multi-cursor offsets stay exact.
+      const newInsertions: PendingInsertion[] = []
+      for (const change of e.contentChanges) {
+        if (change.rangeLength === 0 && change.text.length > 0) {
+          const item: PendingInsertion = {
+            id: this.nextInsertionId++,
+            uriStr,
+            startOffset: change.rangeOffset,
+            length: change.text.length,
+            text: change.text,
+          }
+          // Rebase any previously recorded insertions in this same event against this insertion
+          for (const prev of newInsertions) {
+            if (change.rangeOffset <= prev.startOffset) {
+              prev.startOffset += change.text.length
+            }
+          }
+          newInsertions.push(item)
+        }
+      }
 
-      const pendingItems: PendingDeletion[] = insertions.map((change) => ({
-        uri,
-        line: change.range.start.line,
-        character: change.range.start.character,
-        text: change.text,
-      }))
+      if (newInsertions.length === 0) return
+      this.pendingInsertions.push(...newInsertions)
 
-      // Queue exact-text verified deletion so stale ranges under fast typing can NEVER delete user source code
+      const targetIds = new Set(newInsertions.map((item) => item.id))
+      const uri = e.document.uri
+
       this.deleteQueue = this.deleteQueue
         .then(async () => {
+          if (gen !== this.sessionGen) return
           const doc = vscode.window.activeTextEditor?.document
-          if (!doc || doc.uri.toString() !== uri.toString()) return
+          if (!doc || doc.uri.toString() !== uriStr) return
+
+          const stillValid = this.pendingInsertions.filter((item) => targetIds.has(item.id))
+          if (stillValid.length === 0) return
 
           const verifiedRanges: vscode.Range[] = []
-          for (const item of pendingItems) {
-            const range = this.findVerifiedDeletionRange(doc, item)
-            if (range) verifiedRanges.push(range)
+          for (const item of stillValid) {
+            const start = doc.positionAt(item.startOffset)
+            const end = doc.positionAt(item.startOffset + item.length)
+            const range = new vscode.Range(start, end)
+            // Strict exact-offset match ONLY — never scan neighboring user source code
+            if (doc.getText(range) === item.text) {
+              verifiedRanges.push(range)
+            }
           }
+
+          // Remove these tracked items whether deleted or already gone
+          this.pendingInsertions = this.pendingInsertions.filter((item) => !targetIds.has(item.id))
           if (verifiedRanges.length === 0) return
 
           const edit = new vscode.WorkspaceEdit()
@@ -142,8 +186,9 @@ export class InputInterceptor implements vscode.Disposable {
         })
         .catch(() => undefined)
 
-      for (const change of insertions) {
-        for (const ch of change.text) {
+      for (const item of newInsertions) {
+        if (PURE_NEWLINE_INDENT_RE.test(item.text)) continue
+        for (const ch of item.text) {
           if (ch === '\n' || ch === '\r' || ch === '\t') continue
           this.hooks.onChar(ch)
         }
@@ -151,40 +196,39 @@ export class InputInterceptor implements vscode.Disposable {
     })
   }
 
-  /**
-   * Locate the exact inserted text at or immediately left of the recorded offset (in case an earlier
-   * queued deletion shifted the line left). Returns null if the text does not match verbatim so
-   * existing user code is never accidentally deleted.
-   */
-  private findVerifiedDeletionRange(doc: vscode.TextDocument, item: PendingDeletion): vscode.Range | null {
-    if (item.line < 0 || item.line >= doc.lineCount) return null
-    const lines = item.text.split(/\r?\n/)
+  private rebasePendingInsertions(
+    uriStr: string,
+    changes: readonly vscode.TextDocumentContentChangeEvent[],
+  ): void {
+    if (this.pendingInsertions.length === 0) return
 
-    const buildRange = (startChar: number): vscode.Range => {
-      const start = new vscode.Position(item.line, startChar)
-      const end =
-        lines.length === 1
-          ? new vscode.Position(item.line, startChar + lines[0].length)
-          : new vscode.Position(item.line + lines.length - 1, lines[lines.length - 1].length)
-      return new vscode.Range(start, end)
-    }
+    let remaining = this.pendingInsertions
+    for (const change of changes) {
+      const cStart = change.rangeOffset
+      const cEnd = change.rangeOffset + change.rangeLength
+      const delta = change.text.length - change.rangeLength
 
-    // 1. Check exact recorded position first
-    const exact = buildRange(item.character)
-    if (doc.getText(exact) === item.text) return exact
-
-    // 2. For single-line typing under rapid keystrokes, earlier deletions shift column left
-    if (lines.length === 1) {
-      const lineText = doc.lineAt(item.line).text
-      const maxStart = Math.min(item.character, lineText.length - item.text.length)
-      const minStart = Math.max(0, item.character - 16)
-      for (let col = maxStart; col >= minStart; col--) {
-        if (lineText.slice(col, col + item.text.length) === item.text) {
-          return buildRange(col)
+      const next: PendingInsertion[] = []
+      for (const item of remaining) {
+        if (item.uriStr !== uriStr) {
+          next.push(item)
+          continue
         }
-      }
-    }
+        const pStart = item.startOffset
+        const pEnd = item.startOffset + item.length
 
-    return null
+        if (cEnd <= pStart) {
+          // Change strictly precedes this insertion -> deterministically shift offset
+          item.startOffset += delta
+          next.push(item)
+        } else if (cStart >= pEnd) {
+          // Change strictly follows this insertion -> offset unchanged
+          next.push(item)
+        }
+        // Otherwise change overlaps or replaces this insertion (e.g. Backspace/Undo/Vim/our delete) -> invalidate!
+      }
+      remaining = next
+    }
+    this.pendingInsertions = remaining
   }
 }

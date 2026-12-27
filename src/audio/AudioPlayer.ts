@@ -133,10 +133,12 @@ export class AudioPlayer {
     this.activeKeyProcs.clear()
 
     if (this.winWorker) {
-      try {
-        this.winWorker.stdin?.write('EXIT\n')
-      } catch {
-        // Ignore
+      if (this.winWorker.stdin?.writable && !this.winWorker.stdin.destroyed) {
+        try {
+          this.winWorker.stdin.write('EXIT\n', () => undefined)
+        } catch {
+          // Ignore
+        }
       }
       try {
         this.winWorker.kill()
@@ -202,10 +204,12 @@ export class AudioPlayer {
       for (const dir of pathDirs) {
         const full = path.join(dir, candidate.bin)
         try {
-          fs.accessSync(full, fs.constants.X_OK)
-          return candidate
+          if (fs.statSync(full).isFile()) {
+            fs.accessSync(full, fs.constants.X_OK)
+            return candidate
+          }
         } catch {
-          // Not present or not executable
+          // Not present, is a directory, or not executable
         }
       }
     }

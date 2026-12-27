@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -75,27 +77,32 @@ jobs:
       - name: Publish to VS Code Marketplace
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          VSIX_FILE: ${{ steps.pkg.outputs.vsix }}
         run: |
           if [ -z "$VSCE_PAT" ]; then
             echo "::warning::VSCE_PAT secret is not set; skipping VS Code Marketplace publish."
             exit 0
           fi
-          npx --no-install vsce publish --packagePath "${{ steps.pkg.outputs.vsix }}" -p "$VSCE_PAT"
+          npx --no-install vsce publish --packagePath "$VSIX_FILE" -p "$VSCE_PAT"
 
       - name: Publish to Open VSX Registry
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          VSIX_FILE: ${{ steps.pkg.outputs.vsix }}
         run: |
           if [ -z "$OVSX_PAT" ]; then
             echo "::warning::OVSX_PAT secret is not set; skipping Open VSX publish."
             exit 0
           fi
-          npx --no-install ovsx publish "${{ steps.pkg.outputs.vsix }}" -p "$OVSX_PAT"
+          npx --no-install ovsx publish "$VSIX_FILE" -p "$OVSX_PAT"
 
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          VSIX_FILE: ${{ steps.pkg.outputs.vsix }}
         run: |
-          gh release create "${{ steps.version.outputs.tag }}" "${{ steps.pkg.outputs.vsix }}" \
-            --title "Qwerty Learner VSCode ${{ steps.version.outputs.tag }}" \
+          gh release create "$RELEASE_TAG" "$VSIX_FILE" \
+            --target "$GITHUB_SHA" \
+            --title "Qwerty Learner VSCode ${RELEASE_TAG}" \
             --generate-notes

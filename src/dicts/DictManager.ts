@@ -39,23 +39,35 @@ export class DictManager {
   }
 
   /**
-   * Synchronously read a bundled offline dictionary (used for instant non-blocking activation).
+   * Synchronously read a locally available dictionary without any network I/O.
+   * Priority: custom local file -> downloaded disk cache (preserves refreshed dicts) -> bundled fallback.
+   * Returns null if the dictionary must be downloaded online.
    */
-  public loadBundledSync(dict: DictionaryResource): Word[] {
-    if (dict.isCustom) return []
-    const bundledPath = this.getBundledPath(dict.url)
-    if (!fs.existsSync(bundledPath)) return []
-    try {
-      const raw = fs.readFileSync(bundledPath, 'utf8')
-      const parsed = JSON.parse(raw.replace(/^\uFEFF/, ''))
-      const words = normalizeWordList(parsed, dict.language)
-      if (words.length > 0) {
-        this.memoryCache.set(`${dict.id}:${dict.url}`, words)
-      }
-      return words
-    } catch {
-      return []
+  public loadLocalSync(dict: DictionaryResource): Word[] | null {
+    const cacheKey = `${dict.id}:${dict.url}`
+    if (this.memoryCache.has(cacheKey)) {
+      return this.memoryCache.get(cacheKey)!
     }
+
+    const candidates = dict.isCustom
+      ? [dict.url]
+      : [this.getCachePath(dict.url), this.getBundledPath(dict.url)]
+
+    for (const filePath of candidates) {
+      if (!fs.existsSync(filePath)) continue
+      try {
+        const raw = fs.readFileSync(filePath, 'utf8')
+        const parsed = JSON.parse(raw.replace(/^\uFEFF/, ''))
+        const words = normalizeWordList(parsed, dict.language)
+        if (words.length > 0) {
+          this.memoryCache.set(cacheKey, words)
+          return words
+        }
+      } catch {
+        // Corrupt file — try next fallback candidate
+      }
+    }
+    return null
   }
 
   public async loadDict(
@@ -121,8 +133,10 @@ export class DictManager {
         }
 
         if (gen === this.cacheGeneration) {
-          await this.writeAtomic(cachePath, rawText)
-          this.memoryCache.set(cacheKey, words)
+          await this.writeAtomic(cachePath, rawText, gen)
+          if (gen === this.cacheGeneration) {
+            this.memoryCache.set(cacheKey, words)
+          }
         }
         return words
       } catch (err) {
@@ -187,11 +201,15 @@ export class DictManager {
     }
   }
 
-  private async writeAtomic(filePath: string, content: string): Promise<void> {
+  private async writeAtomic(filePath: string, content: string, gen: number): Promise<void> {
     const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
     try {
       await fsp.mkdir(path.dirname(filePath), { recursive: true })
       await fsp.writeFile(tmpPath, content, 'utf8')
+      if (gen !== this.cacheGeneration) {
+        await fsp.unlink(tmpPath).catch(() => undefined)
+        return
+      }
       await fsp.rename(tmpPath, filePath)
     } catch (err) {
       await fsp.unlink(tmpPath).catch(() => undefined)

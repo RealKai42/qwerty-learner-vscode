@@ -155,6 +155,7 @@ export class PluginState {
     this.cachedSlice = null
     this.curInput = ''
     this.hasWrong = false
+    this.currentExerciseCount = 0
     this.callbacks.persistFlag?.('randomMode', value)
   }
 
@@ -220,16 +221,13 @@ export class PluginState {
   }
 
   public onConfigChanged(options: { chapterLengthChanged?: boolean } = {}): void {
-    const cfg = this.callbacks.getConfig()
     if (options.chapterLengthChanged) {
       this._chapter = this.clampChapter(this._chapter)
       this.cachedSlice = null
       this._order = this.clampOrder(this._order)
       this.curInput = ''
       this.hasWrong = false
-    }
-    if (cfg.phonetic === 'close') {
-      this.phoneticVisible = false
+      this.currentExerciseCount = 0
     }
   }
 
@@ -238,6 +236,7 @@ export class PluginState {
     this.cachedSlice = null
     this.curInput = ''
     this.hasWrong = false
+    this.currentExerciseCount = 0
     this.callbacks.persistFlag?.('randomMode', value)
   }
 

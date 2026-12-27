@@ -121,6 +121,40 @@ describe('VoiceService', () => {
     await voice.play({ name: 'cancel', trans: ['取消'] }, 'en', 'us')
     await voice.play({ name: 'cancel', trans: ['取消'] }, 'en', 'us')
     expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    // clearCache() while a download is in-flight clears inFlight so a subsequent play succeeds cleanly
+    let releaseStale!: (res: Response) => void
+    let markFirstFetchStarted!: () => void
+    const firstFetchStarted = new Promise<void>((resolve) => {
+      markFirstFetchStarted = resolve
+    })
+    let callNum = 0
+    const raceFetch = vi.fn(() => {
+      callNum += 1
+      if (callNum === 1) {
+        markFirstFetchStarted()
+        return new Promise<Response>((resolve) => {
+          releaseStale = resolve
+        })
+      }
+      return Promise.resolve(new Response(mp3Payload, { status: 200, headers: { 'content-type': 'audio/mpeg' } }))
+    })
+    const racePlayed: string[] = []
+    const racePlayer = {
+      playVoice: (filePath: string) => racePlayed.push(filePath),
+      stopVoice: vi.fn(),
+      playKey: vi.fn(),
+      dispose: vi.fn(),
+    } as unknown as AudioPlayer
+
+    const raceVoice = new VoiceService(dir, racePlayer, 50, raceFetch as unknown as typeof fetch)
+    const stalePlay = raceVoice.play({ name: 'ephemeral', trans: ['短暂的'] }, 'en', 'us')
+    await firstFetchStarted
+    await raceVoice.clearCache()
+    await raceVoice.play({ name: 'ephemeral', trans: ['短暂的'] }, 'en', 'us')
+    releaseStale(new Response(mp3Payload, { status: 200, headers: { 'content-type': 'audio/mpeg' } }))
+    await stalePlay
+    expect(racePlayed).toHaveLength(1)
   })
 })
 

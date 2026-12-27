@@ -69,7 +69,8 @@ function extractRegexLiteral(expr) {
   const lastSlash = raw.lastIndexOf('/')
   if (lastSlash <= 0) return null
   const pattern = raw.slice(1, lastSlash)
-  const flags = raw.slice(lastSlash + 1)
+  // Strip stateful flags (g/y) so repeated .test() calls across dictionaries never drift on lastIndex
+  const flags = raw.slice(lastSlash + 1).replace(/[gy]/g, '')
   try {
     return new RegExp(pattern, flags)
   } catch {
@@ -128,11 +129,13 @@ function extractDictionaries(sourceCode) {
  */
 function parseAliasesStatically(sourceCode) {
   const sourceFile = ts.createSourceFile('dictionaryAliases.ts', sourceCode, ts.ScriptTarget.Latest, true)
-  const rules = []
+  const primaryRules = []
+  const legacyRules = []
 
   function visit(node) {
     if (ts.isObjectLiteralExpression(node)) {
       const rule = {}
+      let isLegacy = false
       for (const prop of node.properties) {
         if (!ts.isPropertyAssignment(prop)) continue
         const key = getPropertyName(prop, sourceFile)
@@ -144,11 +147,14 @@ function parseAliasesStatically(sourceCode) {
         } else if (key === 'text') {
           const regex = extractRegexLiteral(init)
           if (regex) rule.text = regex
+        } else if ((key === 'wasName' || key === 'wasDescription') && init.kind === ts.SyntaxKind.TrueKeyword) {
+          isLegacy = true
         }
       }
 
       if (Array.isArray(rule.words) && rule.words.length > 0 && (rule.ids || rule.tags || rule.categories || rule.text)) {
-        rules.push(rule)
+        if (isLegacy) legacyRules.push(rule)
+        else primaryRules.push(rule)
       }
     }
     ts.forEachChild(node, visit)
@@ -156,17 +162,18 @@ function parseAliasesStatically(sourceCode) {
 
   visit(sourceFile)
 
-  // Statically generated textbook grade & JLPT level rules (mirrors dictionaryAliases.ts without eval)
+  // Statically generated textbook grade & JLPT level rules placed BEFORE legacy wasName/wasDescription rules
+  const syntheticRules = []
   for (const grade of '一二三四五六七八九') {
-    rules.push({ words: [`${grade}上`], text: new RegExp(`${grade}年级(上|全册)`) })
-    rules.push({ words: [`${grade}下`], text: new RegExp(`${grade}年级(下|全册)`) })
+    syntheticRules.push({ words: [`${grade}上`], text: new RegExp(`${grade}年级(上|全册)`) })
+    syntheticRules.push({ words: [`${grade}下`], text: new RegExp(`${grade}年级(下|全册)`) })
   }
   const jpLevels = ['一', '二', '三', '四', '五']
   jpLevels.forEach((level, idx) => {
-    rules.push({ words: [`日语${level}级`, `日语 N${idx + 1}`], text: new RegExp(`N${idx + 1}`) })
+    syntheticRules.push({ words: [`日语${level}级`, `日语 N${idx + 1}`], text: new RegExp(`N${idx + 1}`) })
   })
 
-  return rules
+  return [...primaryRules, ...syntheticRules, ...legacyRules]
 }
 
 function attachAliases(entries, aliases) {

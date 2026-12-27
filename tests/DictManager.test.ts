@@ -95,6 +95,17 @@ describe('DictManager & DictCatalog', () => {
     const words = await manager.loadDict(dict)
     expect(words[0].name).toBe('cancel')
     expect(mockFetch).not.toHaveBeenCalled()
+
+    // After refreshing/downloading a newer copy to disk cache, loadLocalSync prefers downloaded cache over bundled copy
+    const refreshFetch = vi.fn(async () =>
+      new Response(JSON.stringify([{ name: 'cancel', trans: ['vt. 已刷新释义'] }]), { status: 200 }),
+    ) as unknown as typeof fetch
+    const refresher = new DictManager(extDir, storageDir, refreshFetch)
+    await refresher.loadDict(dict, ['https://mirror.test/dicts'], { forceRefresh: true })
+
+    const restarted = new DictManager(extDir, storageDir, mockFetch)
+    const synced = restarted.loadLocalSync(dict)
+    expect(synced?.[0].trans).toEqual(['vt. 已刷新释义'])
   })
 
   it('scans custom local dictionary files and folders via DictCatalog (Issues #49, #87)', async () => {

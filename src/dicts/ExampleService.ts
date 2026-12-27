@@ -34,35 +34,41 @@ function toNullProtoMap<T>(obj: Record<string, unknown>): Record<string, T> {
   return Object.assign(Object.create(null) as Record<string, T>, obj)
 }
 
-function isValidCollocations(value: unknown): value is [string, string][] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (item) =>
-        Array.isArray(item) &&
-        item.length >= 2 &&
-        typeof item[0] === 'string' &&
-        typeof item[1] === 'string',
-    )
-  )
+function sanitizeCollocations(value: unknown): [string, string][] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const valid: [string, string][] = []
+  for (const item of value) {
+    if (
+      Array.isArray(item) &&
+      item.length >= 2 &&
+      typeof item[0] === 'string' &&
+      typeof item[1] === 'string' &&
+      item[0].trim().length > 0 &&
+      item[1].trim().length > 0
+    ) {
+      valid.push([item[0].trim(), item[1].trim()])
+    }
+  }
+  return valid.length > 0 ? valid : undefined
 }
 
 function parseWordExample(raw: unknown): WordExample | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const obj = raw as Record<string, unknown>
   if (typeof obj.en !== 'string' || typeof obj.zh !== 'string') return undefined
+  if (!obj.en.trim() || !obj.zh.trim()) return undefined
   return {
     en: obj.en,
     zh: obj.zh,
-    ...(typeof obj.form === 'string' ? { form: obj.form } : {}),
+    ...(typeof obj.form === 'string' && obj.form.trim() ? { form: obj.form } : {}),
   }
 }
 
 function parseWordNote(raw: unknown): WordNote | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const obj = raw as Record<string, unknown>
-  const c = isValidCollocations(obj.c) && obj.c.length > 0 ? obj.c : undefined
-  const m = typeof obj.m === 'string' && obj.m.trim() ? obj.m : undefined
+  const c = sanitizeCollocations(obj.c)
+  const m = typeof obj.m === 'string' && obj.m.trim() ? obj.m.trim() : undefined
   if (!c && !m) return undefined
   return { ...(c ? { c } : {}), ...(m ? { m } : {}) }
 }
@@ -126,7 +132,11 @@ export class ExampleService {
       const raw = this.jaEntries[key]
       if (!raw || typeof raw !== 'object') return {}
       const entry = raw as JaEntry
-      const hasExample = typeof entry.ja === 'string' && entry.ja.length > 0 && typeof entry.zh === 'string' && entry.zh.length > 0
+      const hasExample =
+        typeof entry.ja === 'string' &&
+        entry.ja.trim().length > 0 &&
+        typeof entry.zh === 'string' &&
+        entry.zh.trim().length > 0
       const note = parseWordNote(entry)
       return {
         ...(hasExample ? { example: { en: '', ja: entry.ja!, zh: entry.zh! } } : {}),
@@ -179,6 +189,8 @@ export class ExampleService {
     const sourcesKey = sources.join('|')
     if (sourcesKey !== this.lastSourcesKey) {
       this.lastSourcesKey = sourcesKey
+      this.cacheGeneration += 1
+      this.inFlight.clear()
       this.failedAt.clear()
     }
 
@@ -206,6 +218,7 @@ export class ExampleService {
 
   public async clearCache(): Promise<void> {
     this.cacheGeneration += 1
+    this.inFlight.clear()
     this.enExamples = null
     this.enNotes = null
     this.jaEntries = null
@@ -248,13 +261,12 @@ export class ExampleService {
     const gen = this.cacheGeneration
     const task = this.fetchOrReadCache(fileName, sources, gen)
       .then((data) => {
-        if (data && gen === this.cacheGeneration) {
+        if (gen !== this.cacheGeneration) return
+        const listeners = this.pendingListeners.get(fileName)
+        this.pendingListeners.delete(fileName)
+        if (data) {
           assign(data)
-          const listeners = this.pendingListeners.get(fileName)
-          this.pendingListeners.delete(fileName)
           listeners?.forEach((cb) => cb())
-        } else {
-          this.pendingListeners.delete(fileName)
         }
       })
       .finally(() => {
@@ -275,7 +287,7 @@ export class ExampleService {
     // 1. Disk cache hit (instant, offline)
     if (fs.existsSync(cachePath)) {
       try {
-        const text = await fsp.readFile(cachePath, 'utf8')
+        const text = (await fsp.readFile(cachePath, 'utf8')).replace(/^\uFEFF/, '')
         const parsed = JSON.parse(text)
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
           return toNullProtoMap(parsed as Record<string, unknown>)
@@ -290,20 +302,23 @@ export class ExampleService {
     for (const base of effectiveSources) {
       const url = `${base.replace(/\/+$/, '')}/${encodeURIComponent(fileName)}`
       try {
-        const text = await this.fetchText(url)
+        const text = (await this.fetchText(url)).replace(/^\uFEFF/, '')
         const parsed = JSON.parse(text)
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
           continue
         }
         if (gen !== this.cacheGeneration) return null
-        await this.writeAtomic(cachePath, text)
+        await this.writeAtomic(cachePath, text, gen)
+        if (gen !== this.cacheGeneration) return null
         return toNullProtoMap(parsed as Record<string, unknown>)
       } catch {
         // Try next mirror
       }
     }
 
-    this.failedAt.set(fileName, Date.now())
+    if (gen === this.cacheGeneration) {
+      this.failedAt.set(fileName, Date.now())
+    }
     return null
   }
 
@@ -325,11 +340,15 @@ export class ExampleService {
     }
   }
 
-  private async writeAtomic(filePath: string, content: string): Promise<void> {
+  private async writeAtomic(filePath: string, content: string, gen: number): Promise<void> {
     const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
     try {
       await fsp.mkdir(path.dirname(filePath), { recursive: true })
       await fsp.writeFile(tmpPath, content, 'utf8')
+      if (gen !== this.cacheGeneration) {
+        await fsp.unlink(tmpPath).catch(() => undefined)
+        return
+      }
       await fsp.rename(tmpPath, filePath)
     } catch (err) {
       await fsp.unlink(tmpPath).catch(() => undefined)

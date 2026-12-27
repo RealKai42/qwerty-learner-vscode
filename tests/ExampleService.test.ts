@@ -13,6 +13,14 @@ function makeTempDir(): string {
   return dir
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
+
 afterEach(() => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop()!
@@ -33,7 +41,7 @@ describe('ExampleService', () => {
     expect(safe).toContain('\\[here\\]\\(https://evil\\.test\\)')
   })
 
-  it('prevents Object.prototype collisions (e.g. toString, valueOf, constructor) and rejects malformed entries', async () => {
+  it('prevents Object.prototype collisions and rejects empty/malformed entries', async () => {
     const storageDir = makeTempDir()
     const fetchSpy = vi.fn(async (url: string | URL | Request) => {
       const target = String(url)
@@ -41,6 +49,7 @@ describe('ExampleService', () => {
         return new Response(
           JSON.stringify({
             cancel: { en: 'We had to cancel.', zh: '取消。' },
+            empty: { en: '', zh: '' },
             corrupt: { en: 123, zh: null },
           }),
           { status: 200, headers: { 'content-type': 'application/json' } },
@@ -48,7 +57,7 @@ describe('ExampleService', () => {
       }
       return new Response(
         JSON.stringify({
-          cancel: { c: [['cancel out', '抵消']], m: '记住取消。' },
+          cancel: { c: [['cancel out', '抵消'], ['', '空搭配']], m: '记住取消。' },
           badnote: { c: 'not-an-array', m: 42 },
         }),
         { status: 200, headers: { 'content-type': 'application/json' } },
@@ -67,18 +76,22 @@ describe('ExampleService', () => {
     expect(service.lookup({ name: 'toString', trans: ['转字符串'] }, 'code')).toEqual({})
     expect(service.lookup({ name: 'valueOf', trans: ['取值'] }, 'code')).toEqual({})
     expect(service.lookup({ name: 'constructor', trans: ['构造函数'] }, 'en')).toEqual({})
+    expect(service.lookup({ name: 'empty', trans: ['空'] }, 'en')).toEqual({})
     expect(service.lookup({ name: 'corrupt', trans: ['测试'] }, 'en')).toEqual({})
     expect(service.lookup({ name: 'badnote', trans: ['测试'] }, 'en')).toEqual({})
+    expect(service.lookup({ name: 'cancel', trans: ['取消'] }, 'en').note?.c).toEqual([['cancel out', '抵消']])
   })
 
-  it('deduplicates callbacks and recovers when exampleSources change after transient failures', async () => {
+  it('deduplicates callbacks and recovers cleanly after clearCache() or source changes while in-flight', async () => {
     const storageDir = makeTempDir()
-    let failMode = true
+    const staleGate = deferred<Response>()
+    let phase: 'stale' | 'healthy' = 'stale'
+
     const fetchSpy = vi.fn(async (url: string | URL | Request) => {
-      if (failMode) {
-        return new Response('503', { status: 503 })
-      }
       const target = String(url)
+      if (phase === 'stale') {
+        return staleGate.promise
+      }
       if (target.endsWith('/en.json')) {
         return new Response(
           JSON.stringify({ cancel: { en: 'We had to cancel the trip.', zh: '我们不得不取消旅行。' } }),
@@ -92,23 +105,27 @@ describe('ExampleService', () => {
     })
 
     const service = new ExampleService(storageDir, fetchSpy as unknown as typeof fetch)
-    service.ensureLoaded('en', ['https://broken.test/examples'])
-    // Wait for initial failure cycle to settle
-    await new Promise((r) => setTimeout(r, 20))
-    expect(service.lookup({ name: 'cancel', trans: [] }, 'en')).toEqual({})
+    // Start in-flight request, then clearCache() while it is still pending
+    service.ensureLoaded('en', ['https://slow.test/examples'])
+    await service.clearCache()
 
-    // Switch sources -> clears failure cooldown and loads cleanly with deduplicated listener
-    failMode = false
+    // Switch to healthy responses and invoke ensureLoaded 3x with the same listener
+    phase = 'healthy'
     let notifyCalls = 0
-    const onReady = () => {
-      notifyCalls += 1
-    }
-    service.ensureLoaded('en', ['https://healthy.test/examples'], onReady)
-    service.ensureLoaded('en', ['https://healthy.test/examples'], onReady)
-    service.ensureLoaded('en', ['https://healthy.test/examples'], onReady)
-    await new Promise((r) => setTimeout(r, 30))
+    await new Promise<void>((resolve) => {
+      const onReady = () => {
+        notifyCalls += 1
+        if (notifyCalls === 2) resolve()
+      }
+      service.ensureLoaded('en', ['https://healthy.test/examples'], onReady)
+      service.ensureLoaded('en', ['https://healthy.test/examples'], onReady)
+      service.ensureLoaded('en', ['https://healthy.test/examples'], onReady)
+    })
 
-    // Exactly 2 notifications total (1 for en.json + 1 for notes.json), NOT 6
+    // Resolve stale in-flight request late — must NOT overwrite or corrupt healthy state
+    staleGate.resolve(new Response('503', { status: 503 }))
+    await Promise.resolve()
+
     expect(notifyCalls).toBe(2)
     expect(service.lookup({ name: 'cancel', trans: [] }, 'en').example?.zh).toBe('我们不得不取消旅行。')
   })

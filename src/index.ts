@@ -10,7 +10,7 @@ import { DEFAULT_DICT_SOURCES, DictManager } from './dicts/DictManager'
 import { DEFAULT_EXAMPLE_SOURCES, ExampleService, highlightWordInSentence } from './dicts/ExampleService'
 import { InputInterceptor } from './input/InputInterceptor'
 import { WrongWordStore } from './storage/WrongWordStore'
-import { DictionaryResource, ExtensionConfig } from './typings'
+import { DictionaryResource, ExtensionConfig, Word } from './typings'
 
 const CMD = {
   start: 'qwerty-learner.start',
@@ -86,19 +86,41 @@ export function activate(context: vscode.ExtensionContext): void {
   const exampleService = new ExampleService(storageDir)
   const wrongWordStore = new WrongWordStore(storageDir)
 
-  // Activate synchronously using bundled CET-4 so command registration is NEVER blocked by network timeouts
+  // Synchronously load the saved dictionary if locally available (custom file, downloaded cache, or bundled default)
+  // so activation is non-blocking (<5ms) AND returning users never flash CET-4 or lose refreshed caches.
   const defaultDict = dictCatalog.getDefault()
-  const bundledWords = dictManager.loadBundledSync(defaultDict)
+  const savedDictId = context.globalState.get<string>('dictKey', defaultDict.id)
+  const savedDict = dictCatalog.findById(savedDictId, readConfig().customDictPaths)
 
-  const pluginState = new PluginState(defaultDict, bundledWords, context.globalState, {
+  let initialDict: DictionaryResource = defaultDict
+  let initialWords: Word[] = []
+  let needsAsyncRestore: DictionaryResource | null = null
+
+  if (savedDict) {
+    const localWords = dictManager.loadLocalSync(savedDict)
+    if (localWords && localWords.length > 0) {
+      initialDict = savedDict
+      initialWords = localWords
+    } else {
+      initialDict = defaultDict
+      initialWords = dictManager.loadLocalSync(defaultDict) ?? []
+      if (savedDict.id !== defaultDict.id) {
+        needsAsyncRestore = savedDict
+      }
+    }
+  } else {
+    initialWords = dictManager.loadLocalSync(defaultDict) ?? []
+  }
+
+  const pluginState = new PluginState(initialDict, initialWords, context.globalState, {
     getConfig: readConfig,
     persistDictKey: (id) => void context.globalState.update('dictKey', id),
     persistFlag: (key, val) => void context.globalState.update(key, val),
   })
 
   // Track last normal dictionary so clearing wrong-words while practicing returns cleanly
-  let lastNormalDict: DictionaryResource = defaultDict
-  // Monotonic sequence guard preventing slow earlier dict downloads from overwriting newer selections
+  let lastNormalDict: DictionaryResource = initialDict
+  // Monotonic sequence guard preventing slow earlier dict downloads from overwriting newer user actions
   let dictLoadSeq = 0
 
   // StatusBar items (pure minimal 摸鱼 layout)
@@ -155,7 +177,8 @@ export function activate(context: vscode.ExtensionContext): void {
 
   function buildWordTooltip(): vscode.MarkdownString {
     const word = pluginState.currentWord
-    const md = new vscode.MarkdownString(undefined, true)
+    // supportThemeIcons=false prevents VS Code from expanding $(...) codicon syntax in untrusted dictionary/example text
+    const md = new vscode.MarkdownString()
     if (!word) {
       md.appendText('点击复制当前单词')
       return md
@@ -167,11 +190,11 @@ export function activate(context: vscode.ExtensionContext): void {
 
     const cfg = readConfig()
     const lang = word.language ?? pluginState.dict.language
-    const phonetic = pluginState.getCurrentPhonetic(word)
+    const rawPhonetic = pluginState.getCurrentPhonetic(word).replace(/[`\r\n]/g, '').trim()
     const wrongCount = wrongWordStore.getWrongCount(word, lang)
 
     const safeWord = escapeMarkdown(word.name)
-    const safePhonetic = phonetic ? `  \`/${phonetic.replace(/[`\r\n]/g, '')}/\`` : ''
+    const safePhonetic = rawPhonetic ? `  \`/${rawPhonetic}/\`` : ''
     md.appendMarkdown(`**${safeWord}**${safePhonetic}\n\n`)
     if (word.notation) {
       md.appendMarkdown(`${escapeMarkdown(word.notation)}\n\n`)
@@ -193,9 +216,15 @@ export function activate(context: vscode.ExtensionContext): void {
       if (note?.c && note.c.length > 0) {
         const collocations = note.c
           .slice(0, 3)
-          .map(([expr, zh]) => `\`${expr.replace(/[`\r\n]/g, '')}\` ${escapeMarkdown(zh)}`)
+          .map(([expr, zh]) => {
+            const cleanExpr = expr.replace(/[`\r\n]/g, '').trim()
+            return cleanExpr ? `\`${cleanExpr}\` ${escapeMarkdown(zh)}` : ''
+          })
+          .filter(Boolean)
           .join(' · ')
-        md.appendMarkdown(`**常用搭配**：${collocations}\n\n`)
+        if (collocations) {
+          md.appendMarkdown(`**常用搭配**：${collocations}\n\n`)
+        }
       }
       if (note?.m) {
         md.appendMarkdown(`**记忆 / 用法**：${escapeMarkdown(note.m)}\n\n`)
@@ -292,6 +321,7 @@ export function activate(context: vscode.ExtensionContext): void {
   function startReadOnlyInterval() {
     stopReadOnlyInterval()
     activeReadOnlyTimer = setInterval(() => {
+      resetWrongHighlight()
       // Advance directly to next word regardless of wordExerciseTime in Read-Only mode
       pluginState.nextWord()
       renderBars({ playAudio: true })
@@ -355,7 +385,7 @@ export function activate(context: vscode.ExtensionContext): void {
           loader,
         )
 
-    // Discard stale load if user switched to another dictionary while this request was in flight
+    // Discard stale load if user switched to another dictionary or started interacting before background restore completed
     if (seq !== dictLoadSeq) return false
 
     resetWrongHighlight()
@@ -391,6 +421,13 @@ export function activate(context: vscode.ExtensionContext): void {
       if (event.affectsConfiguration('qwerty-learner.showTranslation')) {
         pluginState.syncShowTranslationFromConfig(cfg.showTranslation)
       }
+
+      const chapterLengthChanged = event.affectsConfiguration('qwerty-learner.chapterLength')
+      if (chapterLengthChanged) {
+        resetWrongHighlight()
+      }
+      pluginState.onConfigChanged({ chapterLengthChanged })
+
       if (event.affectsConfiguration('qwerty-learner.inputMode') && pluginState.isStart) {
         try {
           interceptor.start(cfg.inputMode)
@@ -405,11 +442,6 @@ export function activate(context: vscode.ExtensionContext): void {
         startReadOnlyInterval()
       }
 
-      const chapterLengthChanged = event.affectsConfiguration('qwerty-learner.chapterLength')
-      if (chapterLengthChanged) {
-        resetWrongHighlight()
-      }
-      pluginState.onConfigChanged({ chapterLengthChanged })
       if (pluginState.isStart) {
         renderBars({ playAudio: false })
       }
@@ -419,6 +451,17 @@ export function activate(context: vscode.ExtensionContext): void {
   // Register all commands synchronously before any async network work
   context.subscriptions.push(
     vscode.commands.registerCommand(CMD.start, () => {
+      // Cancel any pending background fallback restore if user starts practicing immediately
+      if (!pluginState.isStart && needsAsyncRestore) {
+        const pending = needsAsyncRestore
+        needsAsyncRestore = null
+        void loadAndSwitchDict(pending, { restoreProgress: true }).then((applied) => {
+          if (applied && !pluginState.isStart) startSession()
+        }).catch(() => {
+          if (!pluginState.isStart) startSession()
+        })
+        return
+      }
       if (pluginState.isStart) {
         stopSession()
       } else {
@@ -427,6 +470,8 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
 
     vscode.commands.registerCommand(CMD.changeDict, async () => {
+      needsAsyncRestore = null
+      dictLoadSeq += 1
       const dicts = dictCatalog.getAll(readConfig().customDictPaths)
       const items = dicts.map((dict) => {
         const cached = dictManager.isCached(dict)
@@ -535,6 +580,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
 
     vscode.commands.registerCommand(CMD.toggleReadOnlyMode, () => {
+      resetWrongHighlight()
       pluginState.readOnlyMode = !pluginState.readOnlyMode
       syncContexts()
       if (pluginState.isStart) {
@@ -573,6 +619,7 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showInformationMessage('错词本目前为空，暂无可练习的错词。')
         return
       }
+      needsAsyncRestore = null
       resetWrongHighlight()
       dictLoadSeq += 1
       const virtualDict: DictionaryResource = {
@@ -610,9 +657,12 @@ export function activate(context: vscode.ExtensionContext): void {
           try {
             await loadAndSwitchDict(lastNormalDict, { restoreProgress: true, silent: true })
           } catch {
-            pluginState.setDictionary(defaultDict, dictManager.loadBundledSync(defaultDict), { restoreProgress: true })
+            resetWrongHighlight()
+            pluginState.setDictionary(defaultDict, dictManager.loadLocalSync(defaultDict) ?? [], { restoreProgress: true })
             if (pluginState.isStart) renderBars({ playAudio: false })
           }
+        } else if (pluginState.isStart) {
+          wordBar.tooltip = buildWordTooltip()
         }
         void vscode.window.setStatusBarMessage('错词本已清空', 2000)
       }
@@ -620,9 +670,11 @@ export function activate(context: vscode.ExtensionContext): void {
 
     vscode.commands.registerCommand(CMD.refreshDictCache, async () => {
       if (pluginState.isWrongWordsMode) return
+      const target = needsAsyncRestore ?? pluginState.dict
+      needsAsyncRestore = null
       try {
-        await loadAndSwitchDict(pluginState.dict, { forceRefresh: true, restoreProgress: true })
-        void vscode.window.setStatusBarMessage(`已刷新词典「${pluginState.dict.name}」缓存`, 2500)
+        await loadAndSwitchDict(target, { forceRefresh: true, restoreProgress: true })
+        void vscode.window.setStatusBarMessage(`已刷新词典「${target.name}」缓存`, 2500)
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
         void vscode.window.showErrorMessage(msg)
@@ -635,15 +687,16 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   )
 
-  // Restore user's previously selected non-default dictionary asynchronously without blocking activation
-  const savedDictId = context.globalState.get<string>('dictKey', defaultDict.id)
-  if (savedDictId && savedDictId !== defaultDict.id) {
-    const savedDict = dictCatalog.findById(savedDictId, readConfig().customDictPaths)
-    if (savedDict) {
-      void loadAndSwitchDict(savedDict, { restoreProgress: true, silent: true }).catch(() => {
-        // Stay gracefully on bundled default CET-4 if offline & uncached
+  // Only when savedDict is genuinely uncached on disk (e.g. after Clear Cache), download it quietly in the background
+  if (needsAsyncRestore) {
+    const target = needsAsyncRestore
+    void loadAndSwitchDict(target, { restoreProgress: true, silent: true })
+      .then((applied) => {
+        if (applied) needsAsyncRestore = null
       })
-    }
+      .catch(() => {
+        // Keep bundled default CET-4 available offline
+      })
   }
 }
 

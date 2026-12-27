@@ -95,7 +95,7 @@ describe('wordUtils', () => {
     const escaped = escapeMarkdown('[click](https://evil.test)\n$(terminal) *bold* `code`')
     expect(escaped).not.toContain('\n')
     expect(escaped).toContain('\\[click\\]\\(https://evil\\.test\\)')
-    expect(escaped).toContain('\\$\\(terminal\\)')
+    expect(escaped).toContain('\\\\$\\(terminal\\)')
     expect(escaped).toContain('\\*bold\\*')
     expect(escaped).toContain('\\`code\\`')
   })

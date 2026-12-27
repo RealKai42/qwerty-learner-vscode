@@ -67,9 +67,10 @@ export class VoiceService {
 
   public async clearCache(): Promise<void> {
     this.cacheGeneration += 1
+    this.inFlight.clear()
     this.stop()
     try {
-      await fs.rm(this.cacheDir, { recursive: true, force: true })
+      await fs.rm(this.cacheDir, { recursive: true, force: true, maxRetries: 4, retryDelay: 50 })
     } catch {
       // Ignore
     }
