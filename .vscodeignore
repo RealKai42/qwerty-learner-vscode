@@ -10,12 +10,11 @@ out/**
 node_modules/**
 docs/Screenshot.png
 docs/typing.gif
-docs/command.png
 .gitignore
 .DS_Store
 AGENTS.md
 tsconfig.json
-vitest.config.ts
+vitest.config.mts
 esbuild.mjs
 eslint.config.mjs
 prettier.config.js

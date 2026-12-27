@@ -378,15 +378,18 @@
     }
   },
   "devDependencies": {
-    "@eslint/js": "^9.22.0",
-    "@types/node": "^20.17.0",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.8",
     "@types/vscode": "^1.85.0",
-    "@vscode/vsce": "^3.3.2",
-    "esbuild": "^0.25.1",
-    "eslint": "^9.22.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
     "ovsx": "1.5.0",
     "typescript": "^5.8.2",
-    "typescript-eslint": "^8.26.1",
-    "vitest": "^3.0.9"
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "minimatch": "^11.0.28"
   }
 }

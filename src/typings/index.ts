@@ -71,7 +71,7 @@ export interface WordExample {
   en: string
   ja?: string
   zh: string
-  form?: string
+  form?: string | string[]
 }
 
 export interface WordNote {

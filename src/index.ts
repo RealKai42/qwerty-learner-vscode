@@ -93,7 +93,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const savedDict = dictCatalog.findById(savedDictId, readConfig().customDictPaths)
 
   let initialDict: DictionaryResource = defaultDict
-  let initialWords: Word[] = []
+  let initialWords: Word[]
   let needsAsyncRestore: DictionaryResource | null = null
 
   if (savedDict) {

@@ -79,6 +79,147 @@ function isRomanVowel(character: string): boolean {
   return character === 'a' || character === 'i' || character === 'u' || character === 'e' || character === 'o'
 }
 
+const hepburnToKunreiShikiSyllables: Record<string, string> = {
+  shi: 'si',
+  sha: 'sya',
+  shu: 'syu',
+  she: 'sye',
+  sho: 'syo',
+  chi: 'ti',
+  cha: 'tya',
+  chu: 'tyu',
+  che: 'tye',
+  cho: 'tyo',
+  tsu: 'tu',
+  fu: 'hu',
+  ji: 'zi',
+  ja: 'zya',
+  ju: 'zyu',
+  je: 'zye',
+  jo: 'zyo',
+}
+
+const romajiSpellingGroups: string[][] = [
+  ...Object.entries(hepburnToKunreiShikiSyllables).map(([hepburn, kunrei]) => {
+    const variants = [hepburn, kunrei]
+    if (/^ch[aueo]$/.test(hepburn)) variants.push('cy' + hepburn.slice(-1))
+    if (/^j[aueo]$/.test(hepburn)) variants.push('jy' + hepburn.slice(-1))
+    return variants
+  }),
+  ['cyi', 'tyi'],
+  ['jyi', 'zyi'],
+]
+
+const ROMAJI_EXPANDED_GROUPS: string[][] = romajiSpellingGroups.flatMap((spellings) => {
+  const hepburn = spellings[0]
+  const doubled = spellings.map((spelling) => spelling[0] + spelling)
+  if (hepburn.startsWith('ch')) doubled.push('t' + hepburn)
+  return [spellings, doubled]
+})
+
+const ROMAJI_VARIANT_ENTRIES: { variants: string[]; variant: string }[] = ROMAJI_EXPANDED_GROUPS.flatMap((variants) =>
+  variants.map((variant) => ({ variants, variant })),
+).sort((a, b) => b.variant.length - a.variant.length)
+
+/**
+ * Match a romaji target against user input allowing mixed Hepburn / Kunrei-shiki / `nn` nasal spellings
+ * (ported from RealKai42/qwerty-learner).
+ * Returns a valid complete target spelling continuing `input`, or `null` if `input` is an invalid prefix.
+ */
+export function matchRomajiInput(target: string, input: string, ignoreCase = true): string | null {
+  const normalize = (value: string) => (ignoreCase ? value.toLowerCase() : value)
+  const tokens: string[][] = []
+  let offset = 0
+
+  while (offset < target.length) {
+    const rest = target.slice(offset).toLowerCase()
+
+    // Dictionary n' represents one nasal ん (before vowels/y keep separator or nn)
+    if (rest.startsWith("n'")) {
+      const original = target.slice(offset, offset + 2)
+      const n = original[0]
+      const isUpperN = n === n.toUpperCase() && n !== n.toLowerCase()
+      const nextChar = target[offset + 2]
+      const nextIsUpper = Boolean(nextChar && nextChar === nextChar.toUpperCase() && nextChar !== nextChar.toLowerCase())
+      const variants = [original]
+      if (isUpperN) {
+        if (nextIsUpper) {
+          variants.push('NN')
+        } else {
+          variants.push('Nn', 'NN')
+        }
+      } else {
+        variants.push('nn')
+      }
+      if (!/^[aeiouy]/.test(rest.slice(2))) variants.push(n)
+      tokens.push(variants)
+      offset += 2
+      continue
+    }
+
+    const nasalLength = /^nn(?=$|[^aeiouyn'])/.test(rest) ? 2 : /^n(?=$|[^aeiouy'])/.test(rest) ? 1 : 0
+    if (nasalLength) {
+      const original = target.slice(offset, offset + nasalLength)
+      let variants: string[]
+      if (original === original.toLowerCase()) {
+        variants = ['n', 'nn']
+      } else if (original === original.toUpperCase()) {
+        const nextChar = target[offset + nasalLength]
+        const nextIsLower = Boolean(nextChar && nextChar !== nextChar.toUpperCase() && nextChar === nextChar.toLowerCase())
+        variants = nasalLength === 1 && nextIsLower ? ['N', 'Nn', 'NN'] : ['N', 'NN']
+      } else {
+        // Title-case "Nn": preserve uppercase leading letter when ignoreCase is false
+        variants = ['Nn', 'N']
+      }
+      tokens.push([original, ...variants.filter((variant) => variant !== original)])
+      offset += nasalLength
+      continue
+    }
+
+    const group = ROMAJI_VARIANT_ENTRIES.find(({ variant }) => rest.startsWith(variant))
+
+    if (group) {
+      const original = target.slice(offset, offset + group.variant.length)
+      const variants = group.variants.map((variant) => {
+        if (original === original.toUpperCase()) return variant.toUpperCase()
+        if (original[0] === original[0].toUpperCase()) return variant[0].toUpperCase() + variant.slice(1)
+        return variant
+      })
+      tokens.push([original, ...variants.filter((variant) => variant !== original)])
+      offset += group.variant.length
+    } else {
+      tokens.push([target[offset++]])
+    }
+  }
+
+  const failed = new Set<string>()
+  const visit = (index: number, consumed: number): string | null => {
+    if (index === tokens.length) return consumed === input.length ? '' : null
+    const key = `${index}:${consumed}`
+    if (failed.has(key)) return null
+    const remaining = normalize(input.slice(consumed))
+    for (const variant of tokens[index]) {
+      const candidate = normalize(variant)
+      if (candidate.startsWith(remaining)) {
+        return (
+          variant +
+          tokens
+            .slice(index + 1)
+            .map((token) => token[0])
+            .join('')
+        )
+      }
+      if (remaining.startsWith(candidate)) {
+        const suffix = visit(index + 1, consumed + variant.length)
+        if (suffix !== null) return variant + suffix
+      }
+    }
+    failed.add(key)
+    return null
+  }
+  return visit(0, 0)
+}
+
 const romajiToHiraganaJson: Record<string, string> = {
   a: 'あ',
   i: 'い',
