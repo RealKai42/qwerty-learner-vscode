@@ -4,6 +4,7 @@ All automated agents and contributors working on `RealKai42/qwerty-learner-vscod
 
 1. **No direct pushes to `master`**:
    - Always create a descriptive feature/fix branch and open a Pull Request against `master`.
+   - Write Pull Request titles and descriptions in **Chinese**.
    - Never merge a Pull Request automatically — **only the repository owner (`RealKai42`) merges PRs**.
 
 2. **No unauthorized releases**:
