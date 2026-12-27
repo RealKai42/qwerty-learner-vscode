@@ -253,6 +253,18 @@ describe('InputInterceptor', () => {
     expect(mockActiveDocText).toBe('const a = 1; const b = 2;')
     expect(chars).toEqual(['a', 'a'])
 
+    // 2b. Mixed multi-cursor (pure insertion at 10 + earlier selection replacement [0,3) -> 'a'):
+    // must rebase offset 10 -> 8 and delete ONLY the inserted 'a', never the pre-existing 'a' at offset 10!
+    chars.length = 0
+    mockActiveDocText = 'foo 123456xax'
+    emitChanges([
+      { rangeOffset: 10, rangeLength: 0, text: 'a' },
+      { rangeOffset: 0, rangeLength: 3, text: 'a' },
+    ])
+    await flushMicrotasks()
+    expect(mockActiveDocText).toBe('a 123456xax')
+    expect(chars).toEqual(['a'])
+
     // 3. Auto-indent after Enter ("\n    ") is deleted cleanly without forwarding spaces as typos
     chars.length = 0
     mockActiveDocText = 'const x = 1;'

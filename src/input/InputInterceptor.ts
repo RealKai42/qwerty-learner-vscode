@@ -105,31 +105,21 @@ export class InputInterceptor implements vscode.Disposable {
       if (gen !== this.sessionGen || e.contentChanges.length === 0) return
 
       const uriStr = e.document.uri.toString()
-
-      // Step 1: ALWAYS rebase or invalidate existing pending insertions against every edit on this document
-      // (including Backspace, Undo/Redo, Vim chords, multi-cursor shifts, and our own WorkspaceEdit deletions).
-      this.rebasePendingInsertions(uriStr, e.contentChanges)
-
-      if (this.hooks.isReadOnly()) return
-
-      // Ignore Undo / Redo operations so history navigation is never treated as typing
-      if (
-        e.reason === vscode.TextDocumentChangeReason.Undo ||
-        e.reason === vscode.TextDocumentChangeReason.Redo
-      ) {
-        return
-      }
-
-      // Only intercept the currently focused editor (ignore background/formatter/other-tab edits)
       const activeDoc = vscode.window.activeTextEditor?.document
-      if (!activeDoc || activeDoc.uri.toString() !== uriStr) return
-      if (shouldIgnoreDocumentScheme(e.document.uri.scheme)) return
+      const canIntercept =
+        !this.hooks.isReadOnly() &&
+        e.reason !== vscode.TextDocumentChangeReason.Undo &&
+        e.reason !== vscode.TextDocumentChangeReason.Redo &&
+        Boolean(activeDoc && activeDoc.uri.toString() === uriStr) &&
+        !shouldIgnoreDocumentScheme(e.document.uri.scheme)
 
-      // Only intercept pure insertions (rangeLength === 0, text.length > 0).
-      // Apply contentChanges sequentially so same-event multi-cursor offsets stay exact.
+      // Process contentChanges in one sequential loop so EVERY change (pure insert, replacement,
+      // deletion, Backspace, Undo, or mixed multi-cursor) deterministically rebases/invalidates
+      // both prior pending insertions and earlier insertions from this same event.
       const newInsertions: PendingInsertion[] = []
       for (const change of e.contentChanges) {
-        if (change.rangeLength === 0 && change.text.length > 0) {
+        this.rebasePendingInsertions(uriStr, [change])
+        if (canIntercept && change.rangeLength === 0 && change.text.length > 0) {
           const item: PendingInsertion = {
             id: this.nextInsertionId++,
             uriStr,
@@ -137,18 +127,12 @@ export class InputInterceptor implements vscode.Disposable {
             length: change.text.length,
             text: change.text,
           }
-          // Rebase any previously recorded insertions in this same event against this insertion
-          for (const prev of newInsertions) {
-            if (change.rangeOffset <= prev.startOffset) {
-              prev.startOffset += change.text.length
-            }
-          }
+          this.pendingInsertions.push(item)
           newInsertions.push(item)
         }
       }
 
       if (newInsertions.length === 0) return
-      this.pendingInsertions.push(...newInsertions)
 
       const targetIds = new Set(newInsertions.map((item) => item.id))
       const uri = e.document.uri
@@ -156,11 +140,13 @@ export class InputInterceptor implements vscode.Disposable {
       this.deleteQueue = this.deleteQueue
         .then(async () => {
           if (gen !== this.sessionGen) return
+          const stillValid = this.pendingInsertions.filter((item) => targetIds.has(item.id))
+          // Always remove tracked IDs before any early return so switching tabs never leaks pendingInsertions
+          this.pendingInsertions = this.pendingInsertions.filter((item) => !targetIds.has(item.id))
+          if (stillValid.length === 0) return
+
           const doc = vscode.window.activeTextEditor?.document
           if (!doc || doc.uri.toString() !== uriStr) return
-
-          const stillValid = this.pendingInsertions.filter((item) => targetIds.has(item.id))
-          if (stillValid.length === 0) return
 
           const verifiedRanges: vscode.Range[] = []
           for (const item of stillValid) {
@@ -173,8 +159,6 @@ export class InputInterceptor implements vscode.Disposable {
             }
           }
 
-          // Remove these tracked items whether deleted or already gone
-          this.pendingInsertions = this.pendingInsertions.filter((item) => !targetIds.has(item.id))
           if (verifiedRanges.length === 0) return
 
           const edit = new vscode.WorkspaceEdit()

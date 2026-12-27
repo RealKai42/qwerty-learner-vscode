@@ -91,12 +91,13 @@ describe('wordUtils', () => {
     expect([...shuffled].sort((a, b) => a - b)).toEqual(input)
   })
 
-  it('escapes Markdown links, formatting, newlines, and VS Code codicons safely', () => {
+  it('escapes Markdown links, formatting, newlines, and optional VS Code codicons safely', () => {
     const escaped = escapeMarkdown('[click](https://evil.test)\n$(terminal) *bold* `code`')
     expect(escaped).not.toContain('\n')
     expect(escaped).toContain('\\[click\\]\\(https://evil\\.test\\)')
-    expect(escaped).toContain('\\\\$\\(terminal\\)')
+    expect(escaped).toContain('$\\(terminal\\)')
     expect(escaped).toContain('\\*bold\\*')
     expect(escaped).toContain('\\`code\\`')
+    expect(escapeMarkdown('$(terminal)', true)).toBe('\\\\$\\(terminal\\)')
   })
 })

@@ -122,6 +122,9 @@ export function activate(context: vscode.ExtensionContext): void {
   let lastNormalDict: DictionaryResource = initialDict
   // Monotonic sequence guard preventing slow earlier dict downloads from overwriting newer user actions
   let dictLoadSeq = 0
+  // Single deduplicated promise when restoring an uncached non-default dictionary on startup
+  let pendingRestore: Promise<boolean> | null = null
+  let awaitingRestoreForStart = false
 
   // StatusBar items (pure minimal 摸鱼 layout)
   const dictBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, -99)
@@ -451,26 +454,40 @@ export function activate(context: vscode.ExtensionContext): void {
   // Register all commands synchronously before any async network work
   context.subscriptions.push(
     vscode.commands.registerCommand(CMD.start, () => {
-      // Cancel any pending background fallback restore if user starts practicing immediately
-      if (!pluginState.isStart && needsAsyncRestore) {
-        const pending = needsAsyncRestore
-        needsAsyncRestore = null
-        void loadAndSwitchDict(pending, { restoreProgress: true }).then((applied) => {
-          if (applied && !pluginState.isStart) startSession()
-        }).catch(() => {
-          if (!pluginState.isStart) startSession()
-        })
-        return
-      }
       if (pluginState.isStart) {
         stopSession()
-      } else {
-        startSession()
+        return
       }
+      if (pendingRestore) {
+        if (awaitingRestoreForStart) {
+          // User pressed Start a second time while download is still pending: cancel restore and start immediately on default dict
+          dictLoadSeq += 1
+          needsAsyncRestore = null
+          pendingRestore = null
+          awaitingRestoreForStart = false
+          startSession()
+          return
+        }
+        awaitingRestoreForStart = true
+        const restore = pendingRestore
+        void restore
+          .catch(() => false)
+          .finally(() => {
+            if (!awaitingRestoreForStart) return
+            awaitingRestoreForStart = false
+            if (!pluginState.isStart) {
+              startSession()
+            }
+          })
+        return
+      }
+      startSession()
     }),
 
     vscode.commands.registerCommand(CMD.changeDict, async () => {
       needsAsyncRestore = null
+      pendingRestore = null
+      awaitingRestoreForStart = false
       dictLoadSeq += 1
       const dicts = dictCatalog.getAll(readConfig().customDictPaths)
       const items = dicts.map((dict) => {
@@ -620,6 +637,8 @@ export function activate(context: vscode.ExtensionContext): void {
         return
       }
       needsAsyncRestore = null
+      pendingRestore = null
+      awaitingRestoreForStart = false
       resetWrongHighlight()
       dictLoadSeq += 1
       const virtualDict: DictionaryResource = {
@@ -672,6 +691,8 @@ export function activate(context: vscode.ExtensionContext): void {
       if (pluginState.isWrongWordsMode) return
       const target = needsAsyncRestore ?? pluginState.dict
       needsAsyncRestore = null
+      pendingRestore = null
+      awaitingRestoreForStart = false
       try {
         await loadAndSwitchDict(target, { forceRefresh: true, restoreProgress: true })
         void vscode.window.setStatusBarMessage(`已刷新词典「${target.name}」缓存`, 2500)
@@ -687,16 +708,21 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   )
 
-  // Only when savedDict is genuinely uncached on disk (e.g. after Clear Cache), download it quietly in the background
+  // Only when savedDict is genuinely uncached on disk (e.g. after Clear Cache), download it once in the background
   if (needsAsyncRestore) {
     const target = needsAsyncRestore
-    void loadAndSwitchDict(target, { restoreProgress: true, silent: true })
+    const restoreTask = loadAndSwitchDict(target, { restoreProgress: true, silent: true })
       .then((applied) => {
         if (applied) needsAsyncRestore = null
+        return applied
       })
-      .catch(() => {
-        // Keep bundled default CET-4 available offline
+      .catch(() => false)
+      .finally(() => {
+        if (pendingRestore === restoreTask) {
+          pendingRestore = null
+        }
       })
+    pendingRestore = restoreTask
   }
 }
 
