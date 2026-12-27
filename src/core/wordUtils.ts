@@ -104,3 +104,14 @@ export function formatTranslationText(word: Word): string {
   }
   return transText
 }
+
+/**
+ * Escape Markdown metacharacters and VS Code codicon syntax (`$(...)`) so remote dictionary,
+ * example, or note text can never inject links, icons, or broken formatting into MarkdownString tooltips.
+ */
+export function escapeMarkdown(text: string): string {
+  return text
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/([\\`*_{}[\]()#+\-.!|>~<])/g, '\\$1')
+    .replace(/\$\\\(/g, '\\$\\(')
+}

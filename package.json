@@ -335,6 +335,7 @@
         },
         "qwerty-learner.dictSources": {
           "type": "array",
+          "scope": "application",
           "items": {
             "type": "string"
           },
@@ -347,6 +348,7 @@
         },
         "qwerty-learner.exampleSources": {
           "type": "array",
+          "scope": "application",
           "items": {
             "type": "string"
           },
@@ -358,6 +360,7 @@
         },
         "qwerty-learner.customDictPaths": {
           "type": "array",
+          "scope": "application",
           "items": {
             "type": "string"
           },
@@ -381,6 +384,7 @@
     "@vscode/vsce": "^3.3.2",
     "esbuild": "^0.25.1",
     "eslint": "^9.22.0",
+    "ovsx": "1.5.0",
     "typescript": "^5.8.2",
     "typescript-eslint": "^8.26.1",
     "vitest": "^3.0.9"

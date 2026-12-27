@@ -3,6 +3,9 @@
  * Syncs dictionary catalog metadata (`assets/dictionaries.json`) and bundled default
  * dictionary (`assets/dicts/CET4_T.json`) from RealKai42/qwerty-learner.
  *
+ * Security: Parses both `dictionary.ts` and `dictionaryAliases.ts` purely via static
+ * TypeScript AST traversal — never transpiles or executes remote code.
+ *
  * Usage:
  *   node scripts/sync-dicts.mjs              # Uses sibling ../qwerty-learner if present, else remote
  *   node scripts/sync-dicts.mjs --remote     # Forces fetching from GitHub master
@@ -46,34 +49,53 @@ async function readTextSource(relativePath, localRoot) {
   return res.text()
 }
 
+function getPropertyName(prop, sourceFile) {
+  if (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) {
+    return prop.name.text
+  }
+  return prop.name.getText(sourceFile)
+}
+
+function extractStringArray(expr) {
+  if (!ts.isArrayLiteralExpression(expr)) return []
+  return expr.elements
+    .filter((el) => ts.isStringLiteral(el) || ts.isNoSubstitutionTemplateLiteral(el))
+    .map((el) => el.text)
+}
+
+function extractRegexLiteral(expr) {
+  if (!ts.isRegularExpressionLiteral(expr)) return null
+  const raw = expr.text
+  const lastSlash = raw.lastIndexOf('/')
+  if (lastSlash <= 0) return null
+  const pattern = raw.slice(1, lastSlash)
+  const flags = raw.slice(lastSlash + 1)
+  try {
+    return new RegExp(pattern, flags)
+  } catch {
+    return null
+  }
+}
+
 function extractDictionaries(sourceCode) {
   const sourceFile = ts.createSourceFile('dictionary.ts', sourceCode, ts.ScriptTarget.Latest, true)
   const entries = []
   const seenIds = new Set()
-
-  function getPropName(prop) {
-    if (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) {
-      return prop.name.text
-    }
-    return prop.name.getText(sourceFile)
-  }
 
   function visit(node) {
     if (ts.isObjectLiteralExpression(node)) {
       const entry = {}
       for (const prop of node.properties) {
         if (!ts.isPropertyAssignment(prop)) continue
-        const key = getPropName(prop)
+        const key = getPropertyName(prop, sourceFile)
         const init = prop.initializer
 
         if (ts.isStringLiteral(init) || ts.isNoSubstitutionTemplateLiteral(init)) {
           entry[key] = init.text
         } else if (ts.isNumericLiteral(init)) {
           entry[key] = Number(init.text)
-        } else if (key === 'tags' && ts.isArrayLiteralExpression(init)) {
-          entry.tags = init.elements
-            .filter((el) => ts.isStringLiteral(el) || ts.isNoSubstitutionTemplateLiteral(el))
-            .map((el) => el.text)
+        } else if (key === 'tags') {
+          entry.tags = extractStringArray(init)
         }
       }
 
@@ -101,18 +123,50 @@ function extractDictionaries(sourceCode) {
   return entries
 }
 
-function loadAliases(sourceCode) {
-  try {
-    const transpiled = ts.transpileModule(sourceCode, {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-    }).outputText
-    const mod = { exports: {} }
-    new Function('module', 'exports', transpiled)(mod, mod.exports)
-    return Array.isArray(mod.exports.dictionaryAliases) ? mod.exports.dictionaryAliases : []
-  } catch (err) {
-    console.warn('[sync-dicts] Warning: failed to parse dictionaryAliases.ts, continuing without aliases:', err.message)
-    return []
+/**
+ * Pure static AST parser for `dictionaryAliases.ts` — executes zero remote code.
+ */
+function parseAliasesStatically(sourceCode) {
+  const sourceFile = ts.createSourceFile('dictionaryAliases.ts', sourceCode, ts.ScriptTarget.Latest, true)
+  const rules = []
+
+  function visit(node) {
+    if (ts.isObjectLiteralExpression(node)) {
+      const rule = {}
+      for (const prop of node.properties) {
+        if (!ts.isPropertyAssignment(prop)) continue
+        const key = getPropertyName(prop, sourceFile)
+        const init = prop.initializer
+
+        if (key === 'words' || key === 'ids' || key === 'tags' || key === 'categories') {
+          const arr = extractStringArray(init)
+          if (arr.length > 0) rule[key] = arr
+        } else if (key === 'text') {
+          const regex = extractRegexLiteral(init)
+          if (regex) rule.text = regex
+        }
+      }
+
+      if (Array.isArray(rule.words) && rule.words.length > 0 && (rule.ids || rule.tags || rule.categories || rule.text)) {
+        rules.push(rule)
+      }
+    }
+    ts.forEachChild(node, visit)
   }
+
+  visit(sourceFile)
+
+  // Statically generated textbook grade & JLPT level rules (mirrors dictionaryAliases.ts without eval)
+  for (const grade of '一二三四五六七八九') {
+    rules.push({ words: [`${grade}上`], text: new RegExp(`${grade}年级(上|全册)`) })
+    rules.push({ words: [`${grade}下`], text: new RegExp(`${grade}年级(下|全册)`) })
+  }
+  const jpLevels = ['一', '二', '三', '四', '五']
+  jpLevels.forEach((level, idx) => {
+    rules.push({ words: [`日语${level}级`, `日语 N${idx + 1}`], text: new RegExp(`N${idx + 1}`) })
+  })
+
+  return rules
 }
 
 function attachAliases(entries, aliases) {
@@ -158,7 +212,7 @@ async function main() {
   let aliases = []
   try {
     const aliasTs = await readTextSource('src/resources/dictionaryAliases.ts', localRoot)
-    aliases = loadAliases(aliasTs)
+    aliases = parseAliasesStatically(aliasTs)
   } catch {
     // Optional aliases file
   }
@@ -183,7 +237,7 @@ async function main() {
   fs.writeFileSync(outDefaultDictPath, JSON.stringify(parsedCet4), 'utf8')
 
   console.log(
-    `[sync-dicts] Wrote ${entries.length} dictionaries to assets/dictionaries.json and bundled ${BUNDLED_DICT_FILE} (${parsedCet4.length} words).`,
+    `[sync-dicts] Wrote ${entries.length} dictionaries (${aliases.length} alias rules) to assets/dictionaries.json and bundled ${BUNDLED_DICT_FILE} (${parsedCet4.length} words).`,
   )
 }
 

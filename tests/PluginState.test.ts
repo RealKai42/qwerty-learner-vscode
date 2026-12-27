@@ -154,10 +154,42 @@ describe('PluginState', () => {
 
     // Increase chapterLength to 5 -> only 1 chapter now, chapter must clamp to 0
     cfg.chapterLength = 5
-    state.onConfigChanged()
+    state.onConfigChanged({ chapterLengthChanged: true })
     expect(state.totalChapters).toBe(1)
     expect(state.chapter).toBe(0)
     expect(state.wordList).toHaveLength(5)
+
+    // Unrelated config change (e.g. toggling keySound) does NOT invalidate cached random slice or curInput
+    state.randomMode = true
+    const beforeWords = state.wordList.map((w) => w.name)
+    state.applyInputChar(beforeWords[0][0])
+    state.onConfigChanged({ chapterLengthChanged: false })
+    expect(state.wordList.map((w) => w.name)).toEqual(beforeWords)
+    expect(state.currentInput).toBe(beforeWords[0][0])
+  })
+
+  it('persists config-synced flags back to globalState so settings survive restart', () => {
+    const persisted: Record<string, boolean> = {}
+    const memento = createMemoryMemento()
+    const cfg = createConfig()
+    const state = new PluginState(sampleDict, sampleWords, memento, {
+      getConfig: () => cfg,
+      persistFlag: (k, v) => {
+        persisted[k] = v
+      },
+    })
+
+    state.syncShowTranslationFromConfig(false)
+    state.syncRandomFromConfig(true)
+    state.syncChapterCycleFromConfig(true)
+    state.syncPhoneticFromConfig('close')
+
+    expect(persisted).toEqual({
+      translationVisible: false,
+      randomMode: true,
+      chapterCycleMode: true,
+      phoneticVisible: false,
+    })
   })
 
   it('renders dictation placeholder only when wordVisibility is false', () => {

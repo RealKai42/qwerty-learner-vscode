@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   compareWord,
+  escapeMarkdown,
   formatTranslationText,
   normalizeWord,
   normalizeWordList,
@@ -88,5 +89,14 @@ describe('wordUtils', () => {
     const shuffled = shuffleArray(input, () => 0.25)
     expect(input).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
     expect([...shuffled].sort((a, b) => a - b)).toEqual(input)
+  })
+
+  it('escapes Markdown links, formatting, newlines, and VS Code codicons safely', () => {
+    const escaped = escapeMarkdown('[click](https://evil.test)\n$(terminal) *bold* `code`')
+    expect(escaped).not.toContain('\n')
+    expect(escaped).toContain('\\[click\\]\\(https://evil\\.test\\)')
+    expect(escaped).toContain('\\$\\(terminal\\)')
+    expect(escaped).toContain('\\*bold\\*')
+    expect(escaped).toContain('\\`code\\`')
   })
 })

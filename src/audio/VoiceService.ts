@@ -7,6 +7,7 @@ import { AudioPlayer } from './AudioPlayer'
 
 const MIN_AUDIO_BYTES = 128
 const FETCH_TIMEOUT_MS = 8000
+const STALE_TMP_AGE_MS = 5 * 60 * 1000
 
 export type FetchLike = typeof fetch
 
@@ -16,6 +17,7 @@ export class VoiceService {
   private readonly fetchImpl: FetchLike
   private readonly inFlight = new Map<string, Promise<string | null>>()
   private playSeq = 0
+  private cacheGeneration = 0
   private cacheLimitBytes: number
   private writesSincePrune = 0
 
@@ -32,7 +34,12 @@ export class VoiceService {
   }
 
   public setCacheLimitMB(limitMB: number): void {
-    this.cacheLimitBytes = Math.max(5, limitMB) * 1024 * 1024
+    const nextLimit = Math.max(5, limitMB) * 1024 * 1024
+    const lowered = nextLimit < this.cacheLimitBytes
+    this.cacheLimitBytes = nextLimit
+    if (lowered) {
+      void this.pruneCache()
+    }
   }
 
   public async play(word: Word, language: LanguageType, voiceSetting: VoiceSetting): Promise<void> {
@@ -59,6 +66,8 @@ export class VoiceService {
   }
 
   public async clearCache(): Promise<void> {
+    this.cacheGeneration += 1
+    this.stop()
     try {
       await fs.rm(this.cacheDir, { recursive: true, force: true })
     } catch {
@@ -102,16 +111,20 @@ export class VoiceService {
     const existing = this.inFlight.get(url)
     if (existing) return existing
 
-    const task = this.downloadToCache(url, filePath).finally(() => {
-      this.inFlight.delete(url)
+    const gen = this.cacheGeneration
+    const task = this.downloadToCache(url, filePath, gen).finally(() => {
+      if (this.inFlight.get(url) === task) {
+        this.inFlight.delete(url)
+      }
     })
     this.inFlight.set(url, task)
     return task
   }
 
-  private async downloadToCache(url: string, filePath: string): Promise<string | null> {
+  private async downloadToCache(url: string, filePath: string, gen: number): Promise<string | null> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+    const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
 
     try {
       const res = await this.fetchImpl(url, { signal: controller.signal })
@@ -123,9 +136,15 @@ export class VoiceService {
       const arrayBuf = await res.arrayBuffer()
       if (arrayBuf.byteLength < MIN_AUDIO_BYTES) return null
 
+      // If clearCache() ran while this download was in flight, do not repopulate disk cache
+      if (gen !== this.cacheGeneration) return null
+
       await fs.mkdir(this.cacheDir, { recursive: true })
-      const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`
       await fs.writeFile(tmpPath, Buffer.from(arrayBuf))
+      if (gen !== this.cacheGeneration) {
+        await fs.unlink(tmpPath).catch(() => undefined)
+        return null
+      }
       await fs.rename(tmpPath, filePath)
 
       this.writesSincePrune += 1
@@ -135,6 +154,7 @@ export class VoiceService {
       }
       return filePath
     } catch {
+      await fs.unlink(tmpPath).catch(() => undefined)
       return null
     } finally {
       clearTimeout(timer)
@@ -145,13 +165,20 @@ export class VoiceService {
     try {
       const names = await fs.readdir(this.cacheDir)
       const files: { filePath: string; size: number; mtimeMs: number }[] = []
+      const now = Date.now()
       let totalSize = 0
 
       for (const name of names) {
-        if (!name.endsWith('.mp3')) continue
         const filePath = path.join(this.cacheDir, name)
         try {
           const stat = await fs.stat(filePath)
+          if (name.endsWith('.tmp')) {
+            if (now - stat.mtimeMs > STALE_TMP_AGE_MS) {
+              await fs.unlink(filePath).catch(() => undefined)
+            }
+            continue
+          }
+          if (!name.endsWith('.mp3')) continue
           files.push({ filePath, size: stat.size, mtimeMs: stat.mtimeMs })
           totalSize += stat.size
         } catch {
@@ -161,7 +188,6 @@ export class VoiceService {
 
       if (totalSize <= this.cacheLimitBytes) return
 
-      // Evict oldest files until down to 80% of cap
       const targetSize = Math.floor(this.cacheLimitBytes * 0.8)
       files.sort((a, b) => a.mtimeMs - b.mtimeMs)
       for (const file of files) {

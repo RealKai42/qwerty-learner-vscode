@@ -219,13 +219,15 @@ export class PluginState {
     return this.dict.id === WRONG_WORDS_DICT_ID
   }
 
-  public onConfigChanged(): void {
+  public onConfigChanged(options: { chapterLengthChanged?: boolean } = {}): void {
     const cfg = this.callbacks.getConfig()
-    this._chapter = this.clampChapter(this._chapter)
-    this.cachedSlice = null
-    this._order = this.clampOrder(this._order)
-    this.curInput = ''
-    this.hasWrong = false
+    if (options.chapterLengthChanged) {
+      this._chapter = this.clampChapter(this._chapter)
+      this.cachedSlice = null
+      this._order = this.clampOrder(this._order)
+      this.curInput = ''
+      this.hasWrong = false
+    }
     if (cfg.phonetic === 'close') {
       this.phoneticVisible = false
     }
@@ -235,14 +237,23 @@ export class PluginState {
     this._randomMode = value
     this.cachedSlice = null
     this.curInput = ''
+    this.hasWrong = false
+    this.callbacks.persistFlag?.('randomMode', value)
   }
 
   public syncChapterCycleFromConfig(value: boolean): void {
     this.chapterCycleMode = value
+    this.callbacks.persistFlag?.('chapterCycleMode', value)
   }
 
   public syncPhoneticFromConfig(value: ExtensionConfig['phonetic']): void {
     this.phoneticVisible = value !== 'close'
+    this.callbacks.persistFlag?.('phoneticVisible', this.phoneticVisible)
+  }
+
+  public syncShowTranslationFromConfig(value: boolean): void {
+    this.translationVisible = value
+    this.callbacks.persistFlag?.('translationVisible', value)
   }
 
   public toggleDictName(): boolean {

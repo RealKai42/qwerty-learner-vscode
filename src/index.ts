@@ -4,12 +4,13 @@ import { AudioPlayer } from './audio/AudioPlayer'
 import { KeySoundService } from './audio/KeySoundService'
 import { VoiceService } from './audio/VoiceService'
 import { PluginState, WRONG_WORDS_DICT_ID } from './core/PluginState'
+import { escapeMarkdown } from './core/wordUtils'
 import { DictCatalog } from './dicts/DictCatalog'
 import { DEFAULT_DICT_SOURCES, DictManager } from './dicts/DictManager'
 import { DEFAULT_EXAMPLE_SOURCES, ExampleService, highlightWordInSentence } from './dicts/ExampleService'
 import { InputInterceptor } from './input/InputInterceptor'
-import { DictionaryResource, ExtensionConfig, Word } from './typings'
 import { WrongWordStore } from './storage/WrongWordStore'
+import { DictionaryResource, ExtensionConfig } from './typings'
 
 const CMD = {
   start: 'qwerty-learner.start',
@@ -65,7 +66,7 @@ let activeInterceptor: InputInterceptor | null = null
 let activeReadOnlyTimer: NodeJS.Timeout | null = null
 let activeWrongTimer: NodeJS.Timeout | null = null
 
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
+export function activate(context: vscode.ExtensionContext): void {
   const storageDir = context.globalStorageUri.fsPath
   const extensionPath = context.extensionPath
 
@@ -85,27 +86,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const exampleService = new ExampleService(storageDir)
   const wrongWordStore = new WrongWordStore(storageDir)
 
-  // Resolve initial dictionary (bundled CET-4 guarantees instant offline activation)
-  const savedDictId = context.globalState.get<string>('dictKey', 'cet4')
-  const customPaths = readConfig().customDictPaths
-  const targetDict = dictCatalog.findById(savedDictId, customPaths) ?? dictCatalog.getDefault(customPaths)
+  // Activate synchronously using bundled CET-4 so command registration is NEVER blocked by network timeouts
+  const defaultDict = dictCatalog.getDefault()
+  const bundledWords = dictManager.loadBundledSync(defaultDict)
 
-  let initialDict = targetDict
-  let initialWords: Word[] = []
-  try {
-    initialWords = await dictManager.loadDict(targetDict, readConfig().dictSources)
-  } catch {
-    // Offline fallback to bundled default dictionary so activation never fails
-    const fallback = dictCatalog.getDefault(customPaths)
-    initialDict = fallback
-    initialWords = await dictManager.loadDict(fallback, readConfig().dictSources).catch(() => [])
-  }
-
-  const pluginState = new PluginState(initialDict, initialWords, context.globalState, {
+  const pluginState = new PluginState(defaultDict, bundledWords, context.globalState, {
     getConfig: readConfig,
     persistDictKey: (id) => void context.globalState.update('dictKey', id),
     persistFlag: (key, val) => void context.globalState.update(key, val),
   })
+
+  // Track last normal dictionary so clearing wrong-words while practicing returns cleanly
+  let lastNormalDict: DictionaryResource = defaultDict
+  // Monotonic sequence guard preventing slow earlier dict downloads from overwriting newer selections
+  let dictLoadSeq = 0
 
   // StatusBar items (pure minimal 摸鱼 layout)
   const dictBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, -99)
@@ -152,6 +146,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     void vscode.commands.executeCommand('setContext', 'qwertyLearner.readOnly', pluginState.readOnlyMode)
   }
 
+  // Stable callback reference so ExampleService deduplicates pending listeners cleanly
+  const refreshTooltipOnExampleLoad = () => {
+    if (pluginState.isStart) {
+      wordBar.tooltip = buildWordTooltip()
+    }
+  }
+
   function buildWordTooltip(): vscode.MarkdownString {
     const word = pluginState.currentWord
     const md = new vscode.MarkdownString(undefined, true)
@@ -163,39 +164,41 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       md.appendMarkdown('**默写模式中**\n\n按 `Alt+V` / `Ctrl+Alt+V` 显示单词 · 点击可复制当前单词')
       return md
     }
+
     const cfg = readConfig()
     const lang = word.language ?? pluginState.dict.language
     const phonetic = pluginState.getCurrentPhonetic(word)
-    const wrongCount = wrongWordStore.getWrongCount(word.name)
+    const wrongCount = wrongWordStore.getWrongCount(word, lang)
 
-    md.appendMarkdown(`**${word.name}**${phonetic ? `  \`/${phonetic}/\`` : ''}\n\n`)
+    const safeWord = escapeMarkdown(word.name)
+    const safePhonetic = phonetic ? `  \`/${phonetic.replace(/[`\r\n]/g, '')}/\`` : ''
+    md.appendMarkdown(`**${safeWord}**${safePhonetic}\n\n`)
     if (word.notation) {
-      md.appendMarkdown(`${word.notation}\n\n`)
+      md.appendMarkdown(`${escapeMarkdown(word.notation)}\n\n`)
     }
     if (word.trans.length > 0) {
-      md.appendMarkdown(`${word.trans.join('\n\n')}\n\n`)
+      md.appendMarkdown(`${word.trans.map((t) => escapeMarkdown(t)).join('\n\n')}\n\n`)
     }
 
     if (cfg.showExampleInTooltip) {
-      exampleService.ensureLoaded(lang, cfg.exampleSources, () => {
-        if (pluginState.isStart) {
-          wordBar.tooltip = buildWordTooltip()
-        }
-      })
+      exampleService.ensureLoaded(lang, cfg.exampleSources, refreshTooltipOnExampleLoad)
       const { example, note } = exampleService.lookup(word, lang)
       if (example) {
-        const sentence = example.ja || highlightWordInSentence(example.en, word.name, example.form)
-        md.appendMarkdown(`---\n**例句**\n\n> ${sentence}\n>\n> ${example.zh}\n\n`)
+        const sentence = example.ja
+          ? escapeMarkdown(example.ja)
+          : highlightWordInSentence(example.en, word.name, example.form, escapeMarkdown)
+        const safeZh = escapeMarkdown(example.zh)
+        md.appendMarkdown(`---\n**例句**\n\n> ${sentence}\n>\n> ${safeZh}\n\n`)
       }
       if (note?.c && note.c.length > 0) {
         const collocations = note.c
           .slice(0, 3)
-          .map(([expr, zh]) => `\`${expr}\` ${zh}`)
+          .map(([expr, zh]) => `\`${expr.replace(/[`\r\n]/g, '')}\` ${escapeMarkdown(zh)}`)
           .join(' · ')
         md.appendMarkdown(`**常用搭配**：${collocations}\n\n`)
       }
       if (note?.m) {
-        md.appendMarkdown(`**记忆 / 用法**：${note.m}\n\n`)
+        md.appendMarkdown(`**记忆 / 用法**：${escapeMarkdown(note.m)}\n\n`)
       }
     }
 
@@ -238,11 +241,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     voiceService.preload(next, next?.language ?? pluginState.dict.language, cfg.voiceType)
   }
 
-  function clearWrongTimer() {
+  function resetWrongHighlight() {
     if (activeWrongTimer) {
       clearTimeout(activeWrongTimer)
       activeWrongTimer = null
     }
+    pluginState.clearWrong()
+    inputBar.color = undefined
   }
 
   function handleTypedChar(ch: string) {
@@ -262,14 +267,24 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       pluginState.wrongInput()
       inputBar.color = readConfig().highlightWrongColor
       keySound.play('wrong')
-      wrongWordStore.record(word, pluginState.dict.id, pluginState.dict.name, word.language ?? pluginState.dict.language)
+      wrongWordStore.record(
+        word,
+        pluginState.dict.id,
+        pluginState.dict.name,
+        word.language ?? pluginState.dict.language,
+        { preserveSource: pluginState.isWrongWordsMode },
+      )
 
-      clearWrongTimer()
+      if (activeWrongTimer) {
+        clearTimeout(activeWrongTimer)
+      }
       activeWrongTimer = setTimeout(() => {
         activeWrongTimer = null
         pluginState.clearWrong()
         inputBar.color = undefined
-        renderBars({ playAudio: false })
+        if (pluginState.isStart) {
+          renderBars({ playAudio: false })
+        }
       }, readConfig().highlightWrongDelay)
     }
   }
@@ -277,7 +292,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   function startReadOnlyInterval() {
     stopReadOnlyInterval()
     activeReadOnlyTimer = setInterval(() => {
-      pluginState.finishWord()
+      // Advance directly to next word regardless of wordExerciseTime in Read-Only mode
+      pluginState.nextWord()
       renderBars({ playAudio: true })
     }, Math.max(500, readConfig().readOnlyInterval))
   }
@@ -289,15 +305,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
   }
 
-  function startSession() {
+  function startSession(): boolean {
+    // Acquire input interceptor BEFORE flipping active state so a typeCommand conflict never leaves stale keybindings
+    try {
+      interceptor.start(readConfig().inputMode)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      void vscode.window.showErrorMessage(
+        `Qwerty Learner 无法启动无痕输入拦截（${msg}）。请将 qwerty-learner.inputMode 设为 auto 或 documentEdit。`,
+      )
+      return false
+    }
+
     pluginState.isStart = true
     syncContexts()
-    interceptor.start(readConfig().inputMode)
     renderBars({ playAudio: true })
     allBars.forEach((b) => b.show())
     if (pluginState.readOnlyMode) {
       startReadOnlyInterval()
     }
+    return true
   }
 
   function stopSession() {
@@ -306,25 +333,40 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     interceptor.stop()
     voiceService.stop()
     stopReadOnlyInterval()
-    clearWrongTimer()
-    pluginState.clearWrong()
-    inputBar.color = undefined
+    resetWrongHighlight()
     allBars.forEach((b) => b.hide())
   }
 
-  async function loadAndSwitchDict(dict: DictionaryResource, options: { forceRefresh?: boolean; restoreProgress?: boolean } = {}) {
-    const words = await vscode.window.withProgress(
-      {
-        location: vscode.ProgressLocation.Notification,
-        title: `正在加载词典「${dict.name}」...`,
-        cancellable: false,
-      },
-      async () => dictManager.loadDict(dict, readConfig().dictSources, { forceRefresh: options.forceRefresh }),
-    )
+  async function loadAndSwitchDict(
+    dict: DictionaryResource,
+    options: { forceRefresh?: boolean; restoreProgress?: boolean; silent?: boolean } = {},
+  ): Promise<boolean> {
+    const seq = ++dictLoadSeq
+    const loader = () => dictManager.loadDict(dict, readConfig().dictSources, { forceRefresh: options.forceRefresh })
+
+    const words = options.silent
+      ? await loader()
+      : await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: `正在加载词典「${dict.name}」...`,
+            cancellable: false,
+          },
+          loader,
+        )
+
+    // Discard stale load if user switched to another dictionary while this request was in flight
+    if (seq !== dictLoadSeq) return false
+
+    resetWrongHighlight()
+    if (dict.id !== WRONG_WORDS_DICT_ID) {
+      lastNormalDict = dict
+    }
     pluginState.setDictionary(dict, words, { restoreProgress: options.restoreProgress })
     if (pluginState.isStart) {
       renderBars({ playAudio: true })
     }
+    return true
   }
 
   // Configuration hot-reload
@@ -337,6 +379,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         voiceService.setCacheLimitMB(cfg.audioCacheLimitMB)
       }
       if (event.affectsConfiguration('qwerty-learner.random')) {
+        resetWrongHighlight()
         pluginState.syncRandomFromConfig(cfg.random)
       }
       if (event.affectsConfiguration('qwerty-learner.chapterCycle')) {
@@ -345,21 +388,35 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (event.affectsConfiguration('qwerty-learner.phonetic')) {
         pluginState.syncPhoneticFromConfig(cfg.phonetic)
       }
+      if (event.affectsConfiguration('qwerty-learner.showTranslation')) {
+        pluginState.syncShowTranslationFromConfig(cfg.showTranslation)
+      }
       if (event.affectsConfiguration('qwerty-learner.inputMode') && pluginState.isStart) {
-        interceptor.start(cfg.inputMode)
+        try {
+          interceptor.start(cfg.inputMode)
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          void vscode.window.showErrorMessage(`Qwerty Learner 切换输入模式失败（${msg}），已暂停练习。`)
+          stopSession()
+          return
+        }
       }
       if (event.affectsConfiguration('qwerty-learner.readOnlyInterval') && pluginState.isStart && pluginState.readOnlyMode) {
         startReadOnlyInterval()
       }
 
-      pluginState.onConfigChanged()
+      const chapterLengthChanged = event.affectsConfiguration('qwerty-learner.chapterLength')
+      if (chapterLengthChanged) {
+        resetWrongHighlight()
+      }
+      pluginState.onConfigChanged({ chapterLengthChanged })
       if (pluginState.isStart) {
         renderBars({ playAudio: false })
       }
     }),
   )
 
-  // Register all commands
+  // Register all commands synchronously before any async network work
   context.subscriptions.push(
     vscode.commands.registerCommand(CMD.start, () => {
       if (pluginState.isStart) {
@@ -394,8 +451,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (!picked) return
 
       try {
-        await loadAndSwitchDict(picked.dict, { restoreProgress: true })
-        if (!pluginState.isStart) {
+        const applied = await loadAndSwitchDict(picked.dict, { restoreProgress: true })
+        if (applied && !pluginState.isStart) {
           startSession()
         }
       } catch (err) {
@@ -416,27 +473,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         placeHolder: `当前章节：第 ${pluginState.chapter + 1} 章 / 共 ${total} 章`,
       })
       if (picked !== undefined) {
+        resetWrongHighlight()
         pluginState.chapter = picked.chapterIndex
         if (pluginState.isStart) renderBars({ playAudio: true })
       }
     }),
 
     vscode.commands.registerCommand(CMD.prevChapter, () => {
+      resetWrongHighlight()
       pluginState.prevChapter()
       if (pluginState.isStart) renderBars({ playAudio: true })
     }),
 
     vscode.commands.registerCommand(CMD.nextChapter, () => {
+      resetWrongHighlight()
       pluginState.nextChapter()
       if (pluginState.isStart) renderBars({ playAudio: true })
     }),
 
     vscode.commands.registerCommand(CMD.prevWord, () => {
+      resetWrongHighlight()
       pluginState.prevWord()
       if (pluginState.isStart) renderBars({ playAudio: true })
     }),
 
     vscode.commands.registerCommand(CMD.nextWord, () => {
+      resetWrongHighlight()
       pluginState.nextWord()
       if (pluginState.isStart) renderBars({ playAudio: true })
     }),
@@ -493,6 +555,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
 
     vscode.commands.registerCommand(CMD.toggleRandomMode, () => {
+      resetWrongHighlight()
       const enabled = pluginState.toggleRandomMode()
       if (pluginState.isStart) renderBars({ playAudio: true })
       void vscode.window.setStatusBarMessage(`随机给词模式已${enabled ? '开启' : '关闭'}`, 2000)
@@ -510,6 +573,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         void vscode.window.showInformationMessage('错词本目前为空，暂无可练习的错词。')
         return
       }
+      resetWrongHighlight()
+      dictLoadSeq += 1
       const virtualDict: DictionaryResource = {
         id: WRONG_WORDS_DICT_ID,
         name: '错词本复习',
@@ -541,6 +606,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       )
       if (choice === '确认清空') {
         await wrongWordStore.clear()
+        if (pluginState.isWrongWordsMode) {
+          try {
+            await loadAndSwitchDict(lastNormalDict, { restoreProgress: true, silent: true })
+          } catch {
+            pluginState.setDictionary(defaultDict, dictManager.loadBundledSync(defaultDict), { restoreProgress: true })
+            if (pluginState.isStart) renderBars({ playAudio: false })
+          }
+        }
         void vscode.window.setStatusBarMessage('错词本已清空', 2000)
       }
     }),
@@ -561,6 +634,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       void vscode.window.showInformationMessage('Qwerty Learner: 已清空在线词典、例句与发音缓存。')
     }),
   )
+
+  // Restore user's previously selected non-default dictionary asynchronously without blocking activation
+  const savedDictId = context.globalState.get<string>('dictKey', defaultDict.id)
+  if (savedDictId && savedDictId !== defaultDict.id) {
+    const savedDict = dictCatalog.findById(savedDictId, readConfig().customDictPaths)
+    if (savedDict) {
+      void loadAndSwitchDict(savedDict, { restoreProgress: true, silent: true }).catch(() => {
+        // Stay gracefully on bundled default CET-4 if offline & uncached
+      })
+    }
+  }
 }
 
 export function deactivate(): void {
