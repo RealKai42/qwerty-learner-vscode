@@ -67,12 +67,27 @@ export interface WrongWordRecord {
   lastWrongAt: number
 }
 
+export interface WordExample {
+  en: string
+  ja?: string
+  zh: string
+  form?: string
+}
+
+export interface WordNote {
+  /** High-frequency collocations: [expression, chinese] */
+  c?: [string, string][]
+  /** Concise Chinese memory, etymology, or usage note */
+  m?: string
+}
+
 export interface ExtensionConfig {
   inputMode: InputMode
   keySound: boolean
   voiceType: VoiceSetting
   phonetic: PhoneticSetting
   showTranslation: boolean
+  showExampleInTooltip: boolean
   chapterLength: number
   wordExerciseTime: number
   highlightWrongColor: string
@@ -83,6 +98,7 @@ export interface ExtensionConfig {
   chapterCycle: boolean
   ignoreCase: boolean
   dictSources: string[]
+  exampleSources: string[]
   customDictPaths: string[]
   audioCacheLimitMB: number
 }

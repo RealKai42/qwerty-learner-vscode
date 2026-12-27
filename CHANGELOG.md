@@ -1,23 +1,29 @@
-# Change Log
+# 更新日志
 
-All notable changes to the **Qwerty Learner** VS Code extension are documented in this file.
+本文件记录 **Qwerty Learner VSCode** 插件各版本的重点更新内容。
+
+## [0.5.0] - 2026-12-27
+
+### 新增特性
+- **状态栏悬停卡片接入主站例句与 AI 记忆笔记**：鼠标悬停在状态栏单词上即可查看中英/中日双语例句（自动加粗当前词及其词形变化）、高频常用搭配与简明记忆技巧；数据在后台按需拉取并本地缓存，不占状态栏一像素空间，默写模式下自动防剧透（可通过 `qwerty-learner.showExampleInTooltip` 开关）。
+- **市场展示与命令面板优化**：为全部 21 条命令补全中英双语标题与 `Qwerty Learner` 分类归组，优化扩展页面 `FEATURES` 与 `CHANGELOG` 可读性。
 
 ## [0.4.0] - 2026-12-27
 
-### Highlights & Architecture
-- **Zero-crash cross-platform audio engine**: Removed 21 MB of legacy native `rodio/*.node` binaries and `node-wav-player`. Replaced with an isolated cross-platform audio player (persistent PowerShell worker on Windows, native `afplay` on macOS, auto-detected system player on Linux) plus LRU local MP3 caching and next-word preloading. Fixes Extension Host crashes (`#38`, `#55`, `#76`), 100% CPU freezes (`#90`, `#51`), Linux GLIBC errors (`#82`, `#41`), Youdao rate limiting (`#60`), and missing audio (`#66`).
-- **Remote SSH / WSL / DevContainer support**: Declared `"extensionKind": ["ui"]` so audio and UI always run locally (`#33`).
-- **Seamless typing interception**: Dynamically registers VS Code's `type` command only while practicing — zero file modifications, zero dirty state, zero undo stack pollution (`#58`, `#54`), with automatic graceful fallback when coexisting with Vim plugins. Also fixes `.ipynb` Notebook compatibility (`#85`).
-- **On-demand 620+ dictionary catalog synced with Qwerty Learner Web**: Reduced VSIX size from ~30 MB to under 1 MB by bundling only default CET-4 offline and downloading all 620+ dictionaries on demand with multi-CDN fallback and offline caching. Includes POS tags (`#91`, `#59`), Duolingo dicts (`#88`), Japanese/German dicts (`#84`), and dictionary typo fixes (`#72`).
-- **Custom local dictionaries**: Added `qwerty-learner.customDictPaths` for loading local `.json` files or folders (`#87`, `#49`).
+时隔 3 年全面重启维护与架构升级，保留极简状态栏摸鱼体验的同时彻底解决历史痛点：
 
-### Features & Bug Fixes
-- **Active-only keyboard shortcuts**: Added `←`/`→` prev/next word, `↑` copy word, `↓` replay pronunciation, `Alt+←`/`Alt+→` prev/next chapter, and `Alt+V`/`Alt+T`/`Alt+P` visibility toggles (`#74`, `#86`, `#47`, `#21`).
-- **Per-dictionary progress & Wrong Words Book**: Independently persists chapter/word progress per dictionary, records mistakes in `globalStorageUri/wrong-words.json`, supports viewing a formatted Markdown wrong-words sheet, and adds **Practice Wrong Words** mode (`#81`).
-- **Japanese notation & status bar rendering**: Renders Japanese kanji/kana `notation` cleanly alongside translations (`#79`) and strips newlines in translations to fix status bar misalignment (`#56`).
-- **State & config fixes**: Fixed inverted default translation visibility, resiliently handles non-array/null `trans` entries, honors hot-reload of `chapterLength`/`random`/`chapterCycle`/`phonetic`, and adds `Toggle Random Word Order` command (`#89`).
-- **Automation**: Upgraded to TypeScript 5, esbuild, ESLint 9, Vitest, and added GitHub Actions CI + automated release workflows for VS Code Marketplace, Open VSX, and GitHub Releases.
+### 核心架构升级
+- **零崩溃跨平台音频引擎**：彻底移除 21 MB 原生 `rodio/*.node` 二进制与 `node-wav-player`，改用进程外隔离播放（Windows 单常驻 Worker 预加载音效、macOS 原生 `afplay`、Linux 自动探测系统播放器）+ 本地 MP3 LRU 缓存 + 下一词预加载。彻底解决 Extension Host 崩溃重启（`#38 #55 #76`）、CPU 100% 卡死（`#90 #51`）、Linux GLIBC 报错（`#82 #41`）、有道限流（`#60`）与音频丢失（`#66`）。
+- **Remote SSH / WSL / DevContainer 支持**：声明 `"extensionKind": ["ui"]`，远程开发场景下发音与状态栏始终在本地客户端运行（`#33`）。
+- **无痕按键拦截**：启动练习时动态注册 VS Code `type` 命令拦截输入，完全不修改当前文档、不标脏文件、不污染 `Ctrl+Z` 撤销栈（`#58 #54`）；若与 VSCodeVim 等插件冲突将自动降级为串行删除兼容模式，并完整兼容 `.ipynb` Notebook（`#85`）。
+- **同步主站 626 本词库（按需拉取 + 离线缓存）**：安装包从 ~30 MB 瘦身至 2.4 MB，内置默认 CET-4 离线可用，其余 620+ 词典按需下载（三级镜像自动兜底）并本地缓存。一次性同步词性标注（`#91 #59`）、多邻国分级词汇（`#88`）、日语/德语全量词库（`#84`）与历史勘误（`#72`）。
+- **本地自定义词库**：新增 `qwerty-learner.customDictPaths`，支持导入本地 `.json` 文件或文件夹（`#87 #49`）。
 
-## [0.3.9] - 2023-11-02
+### 功能与体验优化
+- **激活态全套快捷键**：仅在开启练习时生效，不抢占日常写代码按键。支持 `←/→` 切词、`↑` 复制、`↓` 重听发音、`Alt+←/→` 切章、`Alt+V/T/P` 显隐单词/释义/音标（`#74 #86 #47 #21`）。
+- **按词典独立记进度 + 错词本复习**：每本词典独立持久化学习进度；自动结构化记录错词到插件存储目录（升级不丢失），支持查看 Markdown 错词本与一键开启「错词本复习」模式（`#81`）。
+- **状态栏渲染与多处修复**：支持直接渲染日语汉字/假名 `notation`（`#79`）、清理释义换行修复状态栏错位（`#56`）、修复旧版 `//}` 字符错误与默认隐藏释义问题、新增随机给词切换命令（`#89`）。
 
-- Previous legacy release.
+## [0.3.7] - 2023-10-07
+
+- 历史旧版本（新增部分词典、支持显隐词典名与中文翻译）。

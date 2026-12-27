@@ -2,9 +2,13 @@
   "name": "qwerty-learner",
   "displayName": "Qwerty Learner",
   "description": "为 Coder 设计的单词记忆与英语肌肉记忆锻炼软件 摸🐟版",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "kaiyi",
   "icon": "docs/logo.png",
+  "galleryBanner": {
+    "color": "#1E1E2E",
+    "theme": "dark"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -51,87 +55,108 @@
     "commands": [
       {
         "command": "qwerty-learner.start",
-        "title": "Qwerty Learner: Start / Pause"
+        "category": "Qwerty Learner",
+        "title": "Start / Pause（启动 / 暂停）"
       },
       {
         "command": "qwerty-learner.changeDict",
-        "title": "Qwerty Learner: Change Dictionary"
+        "category": "Qwerty Learner",
+        "title": "Change Dictionary（切换词典）"
       },
       {
         "command": "qwerty-learner.changeChapter",
-        "title": "Qwerty Learner: Change Chapter"
+        "category": "Qwerty Learner",
+        "title": "Change Chapter（切换章节）"
       },
       {
         "command": "qwerty-learner.prevChapter",
-        "title": "Qwerty Learner: Previous Chapter"
+        "category": "Qwerty Learner",
+        "title": "Previous Chapter（上一章）"
       },
       {
         "command": "qwerty-learner.nextChapter",
-        "title": "Qwerty Learner: Next Chapter"
+        "category": "Qwerty Learner",
+        "title": "Next Chapter（下一章）"
       },
       {
         "command": "qwerty-learner.prevWord",
-        "title": "Qwerty Learner: Previous Word"
+        "category": "Qwerty Learner",
+        "title": "Previous Word（上一个单词）"
       },
       {
         "command": "qwerty-learner.nextWord",
-        "title": "Qwerty Learner: Next Word"
+        "category": "Qwerty Learner",
+        "title": "Next Word（下一个单词）"
       },
       {
         "command": "qwerty-learner.playVoice",
-        "title": "Qwerty Learner: Play Pronunciation"
+        "category": "Qwerty Learner",
+        "title": "Play Pronunciation（播放发音）"
       },
       {
         "command": "qwerty-learner.copyWord",
-        "title": "Qwerty Learner: Copy Current Word"
+        "category": "Qwerty Learner",
+        "title": "Copy Current Word（复制当前单词）"
       },
       {
         "command": "qwerty-learner.toggleWordVisibility",
-        "title": "Qwerty Learner: Toggle Word Visibility (Dictation Mode)"
+        "category": "Qwerty Learner",
+        "title": "Toggle Word Visibility（默写模式开关）"
       },
       {
         "command": "qwerty-learner.toggleTranslation",
-        "title": "Qwerty Learner: Toggle Translation Visibility"
+        "category": "Qwerty Learner",
+        "title": "Toggle Translation Visibility（显隐中文释义）"
       },
       {
         "command": "qwerty-learner.togglePhonetic",
-        "title": "Qwerty Learner: Toggle Phonetic Visibility"
+        "category": "Qwerty Learner",
+        "title": "Toggle Phonetic Visibility（显隐音标）"
       },
       {
         "command": "qwerty-learner.toggleDicName",
-        "title": "Qwerty Learner: Toggle Dictionary Name Visibility"
+        "category": "Qwerty Learner",
+        "title": "Toggle Dictionary Name Visibility（显隐词典名）"
       },
       {
         "command": "qwerty-learner.toggleReadOnlyMode",
-        "title": "Qwerty Learner: Toggle Read-Only Mode"
+        "category": "Qwerty Learner",
+        "title": "Toggle Read-Only Mode（只读模式开关）"
       },
       {
         "command": "qwerty-learner.toggleChapterCycleMode",
-        "title": "Qwerty Learner: Toggle Chapter Cycle Mode"
+        "category": "Qwerty Learner",
+        "title": "Toggle Chapter Cycle Mode（章节循环开关）"
       },
       {
         "command": "qwerty-learner.toggleRandomMode",
-        "title": "Qwerty Learner: Toggle Random Word Order"
+        "category": "Qwerty Learner",
+        "title": "Toggle Random Word Order（随机给词开关）"
       },
       {
         "command": "qwerty-learner.openWrongWords",
-        "title": "Qwerty Learner: Open Wrong Words Book"
+        "category": "Qwerty Learner",
+        "title": "Open Wrong Words Book（打开错词本）"
       },
       {
         "command": "qwerty-learner.practiceWrongWords",
-        "title": "Qwerty Learner: Practice Wrong Words"
+        "category": "Qwerty Learner",
+        "title": "Practice Wrong Words（错词本复习）"
       },
       {
         "command": "qwerty-learner.clearWrongWords",
-        "title": "Qwerty Learner: Clear Wrong Words Book"
+        "category": "Qwerty Learner",
+        "title": "Clear Wrong Words Book（清空错词本）"
       },
       {
         "command": "qwerty-learner.refreshDictCache",
-        "title": "Qwerty Learner: Refresh Current Dictionary Cache"
+        "category": "Qwerty Learner",
+        "title": "Refresh Current Dictionary Cache（刷新当前词典缓存）"
       },
       {
         "command": "qwerty-learner.clearCache",
-        "title": "Qwerty Learner: Clear Downloaded Dictionaries & Audio Cache"
+        "category": "Qwerty Learner",
+        "title": "Clear Cache（清空词典/例句/音频缓存）"
       }
     ],
     "keybindings": [
@@ -246,6 +271,11 @@
           "default": true,
           "description": "是否默认显示释义"
         },
+        "qwerty-learner.showExampleInTooltip": {
+          "type": "boolean",
+          "default": true,
+          "description": "鼠标悬停状态栏单词时，是否按需加载并展示例句、常用搭配与记忆技巧"
+        },
         "qwerty-learner.chapterLength": {
           "type": "integer",
           "default": 20,
@@ -314,6 +344,17 @@
             "https://raw.githubusercontent.com/RealKai42/qwerty-learner/master/public/dicts"
           ],
           "description": "在线按需拉取词典的基础 URL 列表（按顺序尝试并自动兜底）"
+        },
+        "qwerty-learner.exampleSources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "https://cdn.jsdelivr.net/gh/RealKai42/qwerty-learner@master/examples",
+            "https://raw.githubusercontent.com/RealKai42/qwerty-learner/master/examples"
+          ],
+          "description": "在线按需拉取例句与记忆搭配数据的基础 URL 列表（按顺序尝试并自动兜底）"
         },
         "qwerty-learner.customDictPaths": {
           "type": "array",

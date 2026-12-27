@@ -1,49 +1,64 @@
-<div align=center>
-<img src="docs/logo.png" width="180px"/>
+<div align="center">
+  <img src="docs/logo.png" width="160" alt="Qwerty Learner Logo" />
+  <h1>Qwerty Learner VSCode</h1>
+  <p>为键盘工作者设计的单词记忆与肌肉记忆锻炼软件 · <strong>VS Code 极简摸🐟版</strong></p>
+  <p>
+    <a href="https://marketplace.visualstudio.com/items?itemName=Kaiyi.qwerty-learner"><img src="https://img.shields.io/visual-studio-marketplace/v/Kaiyi.qwerty-learner?label=Marketplace&color=6366f1" alt="VS Code Marketplace" /></a>
+    <a href="https://marketplace.visualstudio.com/items?itemName=Kaiyi.qwerty-learner"><img src="https://img.shields.io/visual-studio-marketplace/i/Kaiyi.qwerty-learner?label=Installs&color=22c55e" alt="Installs" /></a>
+    <a href="https://github.com/RealKai42/qwerty-learner-vscode/releases"><img src="https://img.shields.io/github/v/release/RealKai42/qwerty-learner-vscode?label=Release" alt="GitHub Release" /></a>
+    <a href="https://github.com/RealKai42/qwerty-learner-vscode/blob/master/LICENSE"><img src="https://img.shields.io/github/license/RealKai42/qwerty-learner-vscode" alt="License" /></a>
+    <a href="https://qwerty.kaiyi.cool/"><img src="https://img.shields.io/badge/Web%20完整版-qwerty.kaiyi.cool-3b82f6" alt="Web Version" /></a>
+  </p>
 </div>
 
-<h1 align="center">
-  Qwerty Learner VSCode
-</h1>
-
-<p align="center">
-  为键盘工作者设计的单词记忆与英语肌肉记忆锻炼软件 · VSCode 极简摸🐟版
-</p>
-
-<p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=Kaiyi.qwerty-learner"><img src="https://img.shields.io/visual-studio-marketplace/v/Kaiyi.qwerty-learner?label=VS%20Code%20Marketplace" alt="VS Code Marketplace"></a>
-  <a href="https://open-vsx.org/extension/Kaiyi/qwerty-learner"><img src="https://img.shields.io/open-vsx/v/Kaiyi/qwerty-learner?label=Open%20VSX" alt="Open VSX"></a>
-  <a href="https://github.com/RealKai42/qwerty-learner-vscode/blob/master/LICENSE"><img src="https://img.shields.io/github/license/RealKai42/qwerty-learner-vscode" alt="License"></a>
-  <a href="https://qwerty.kaiyi.cool/"><img src="https://img.shields.io/badge/Web%20Version-qwerty.kaiyi.cool-blue" alt="Web Version"></a>
-</p>
-
-<div align=center>
-<img src="docs/Screenshot.png"/>
+<div align="center">
+  <img src="docs/Screenshot.png" alt="Status Bar Preview" />
 </div>
 
-## 💡 演示
+## ✨ 为什么用它？
 
-<div align=center>
-<img src="docs/typing.gif"/>
+不切窗口、不开网页、不占编辑区——在 VS Code 底部状态栏里随手敲几个单词，按一下快捷键瞬间切回写代码。
+
+- **🎯 极简状态栏摸鱼**：所有练习信息紧凑呈现在左下角状态栏；鼠标悬停单词即可弹出详情卡片，查看**完整词性释义、双语例句、高频搭配与记忆技巧**（默写模式下自动防剧透）。
+- **🫥 无痕按键拦截**：开启练习时动态拦截 `type` 命令——**不修改当前代码文件、不出现未保存小红点、不污染 `Ctrl+Z` 撤销栈**，并完整兼容 `.ipynb` Notebook；检测到 VSCodeVim 等插件时自动降级兼容。
+- **📚 同步主站 620+ 词库**：内置 CET-4 离线开箱即用，其余涵盖四六级、考研、雅思、托福、多邻国、新教材、编程 API、日语/德语等 **626 本词典**按需在线拉取并本地缓存；同时支持加载自己的本地 `.json` 词库。
+- **🔊 零崩溃跨平台发音**：无原生 `.node` 二进制依赖，原生支持 Windows / macOS（Apple Silicon & Intel）/ Linux / **Remote SSH / WSL**，支持英/美/日/德等多语种发音与本地音频缓存。
+- **🧠 进度持久化 + 错词本复习**：每本词典独立保存进度；自动按错误次数记录错词，可一键打开 Markdown 错词本或直接进入「错词本复习」模式。
+
+<div align="center">
+  <img src="docs/typing.gif" alt="Typing Demo" />
 </div>
 
-## 📸 安装
+---
 
-- **VS Code**：[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=Kaiyi.qwerty-learner)
-- **Cursor / Windsurf / Trae / Antigravity / VSCodium**：[Open VSX Registry](https://open-vsx.org/extension/Kaiyi/qwerty-learner)
-- **网页完整版**：[qwerty.kaiyi.cool](https://qwerty.kaiyi.cool/)（支持完整例句、文章练习、数据统计与社区赞赏）
+## 🚀 3 步快速上手
 
-## ✨ v0.4 核心特性
+1. **安装插件**：在 VS Code 扩展商店搜索 `Qwerty Learner` 安装，或访问 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=Kaiyi.qwerty-learner)。
+2. **一键启动**：在任意编辑器窗口按 **`Ctrl + Shift + Q`（macOS）** 或 **`Shift + Alt + Q`（Windows/Linux）** 启动/暂停练习（建议切换至英文输入法）。
+3. **切换词典 / 章节**：按 `Cmd/Ctrl + Shift + P` 打开命令面板，输入 `Qwerty` 即可选择词典（支持中文名、英文名及「红宝书」「多邻国」「雅思」等别名搜索）。
 
-- **极简摸鱼状态栏**：全部信息紧凑展示在编辑器底部状态栏，鼠标悬停单词可查看完整释义、音标与错词次数。
-- **无痕按键拦截**：默认在启动练习时动态拦截 VS Code `type` 命令——**不修改当前文件、不产生未保存星号、不污染 `Ctrl+Z` 撤销栈**，并完整兼容 `.ipynb` Notebook；若与 VSCodeVim 等插件冲突将自动平滑降级。
-- **同步主站 620+ 词库（按需拉取 + 离线缓存）**：涵盖四六级、考研、雅思、托福、多邻国、新课本、编程 API、日语/德语等全量词典，含完整词性标注；按需下载并本地缓存，同时支持导入本地自定义 `.json` 词库。
-- **零崩溃跨平台发音与按键音**：彻底移除原生 `.node` 二进制依赖，原生适配 Windows / macOS (Apple Silicon & Intel) / Linux / Remote SSH / WSL，支持英语/日语/德语等多语种发音与本地 MP3 音频缓存。
-- **按词典独立记进度 + 错词本复习**：每本词典独立保存进度；自动记录输错单词并支持查看错词本与一键开启「错词复习模式」。
+> 💡 想要文章练习、完整统计面板或移动端支持？欢迎访问网页完整版：**[qwerty.kaiyi.cool](https://qwerty.kaiyi.cool/)**
 
-## ⌨️ 快捷键
+---
 
-除启停快捷键外，以下快捷键仅在**已启动 Qwerty Learner 练习时**生效，绝不干扰日常写代码（所有命令均可于 VS Code 快捷键设置中自定义）：
+## 🖱️ 状态栏交互一览
+
+状态栏从左到右依次为：
+
+| 区域 | 点击操作 | 悬停提示 |
+| :--- | :--- | :--- |
+| `CET-4 chp.1 1/20` | 隐藏 / 显示词典名称 | 词典简介与当前进度 |
+| `explosive` | 复制当前单词到剪贴板 | **完整音标、词性释义、双语例句、常用搭配、记忆技巧与错词次数** |
+| 输入区（或 `---` 占位符） | 显示当前输入进度 | 输错时高亮闪烁并自动重置 |
+| `🔊 /ɪk'splosɪv/` | 重新播放单词发音 | 发音与音标快捷键提示 |
+| `adj. 爆炸的...` | 隐藏 / 显示中文释义 | 显隐释义快捷键提示 |
+| `<` / `>` | 切换上一个 / 下一个单词 | 切词快捷键提示 |
+
+---
+
+## ⌨️ 快捷键速查
+
+除启停快捷键外，其余快捷键**仅在已开启练习时生效**，暂停或进入只读模式后完全不影响正常编码（全部命令均可在 VS Code 快捷键面板自定义）：
 
 | 功能 | Windows / Linux | macOS |
 | :--- | :--- | :--- |
@@ -57,40 +72,41 @@
 | 显隐音标 | `Alt + P` | `Ctrl + Alt + P` |
 | 章节循环模式 | `Shift + Alt + C` | `Ctrl + Shift + C` |
 
-## 🎛 常用命令
+---
 
-打开命令面板（Mac `Cmd + Shift + P` / Win `Ctrl + Shift + P`），输入 `Qwerty` 即可看到全部命令：
+## 🎛️ 常用命令（命令面板搜索 `Qwerty Learner`）
 
-- `Qwerty Learner: Start / Pause` — 启动或暂停练习
-- `Qwerty Learner: Change Dictionary` — 切换词典（支持中文名、英文名与常见别名如「红宝书」「多邻国」「雅思」检索）
-- `Qwerty Learner: Change Chapter` — 切换章节
-- `Qwerty Learner: Toggle Word Visibility (Dictation Mode)` — 开启/关闭默写模式
-- `Qwerty Learner: Toggle Read-Only Mode` — 只读模式（定时自动换词，不影响正常写代码）
-- `Qwerty Learner: Toggle Random Word Order` — 章节内随机给词
-- `Qwerty Learner: Open Wrong Words Book` — 打开 Markdown 错词本
-- `Qwerty Learner: Practice Wrong Words` — 进入错词复习模式
-- `Qwerty Learner: Refresh Current Dictionary Cache` / `Clear Downloaded Dictionaries & Audio Cache` — 刷新或清理本地缓存
+- **切换与导航**：`Change Dictionary`、`Change Chapter`、`Previous/Next Chapter`、`Previous/Next Word`
+- **学习模式**：`Toggle Word Visibility`（默写）、`Toggle Read-Only Mode`（只读自动换词）、`Toggle Random Word Order`（章节内随机）、`Toggle Chapter Cycle Mode`（章节循环）
+- **错词本**：`Open Wrong Words Book`（打开 Markdown 错词本）、`Practice Wrong Words`（开启错词复习）、`Clear Wrong Words Book`（清空错词本）
+- **缓存管理**：`Refresh Current Dictionary Cache`（强制拉取最新词典）、`Clear Cache`（清空词典/例句/音频缓存）
 
-## ⚙️ 常用配置
+---
 
-在 VS Code 设置中搜索 `qwerty-learner` 即可调整：
+## ⚙️ 常用设置（设置面板搜索 `qwerty-learner`）
 
-- `qwerty-learner.inputMode`：按键拦截模式（`auto` / `typeCommand` / `documentEdit`，默认 `auto`）
-- `qwerty-learner.keySound`：是否开启键盘音（默认 `true`）
-- `qwerty-learner.voiceType`：英语口音（`us` / `uk` / `close`，非英语词典自动匹配对应语种）
-- `qwerty-learner.phonetic`：状态栏音标（`us` / `uk` / `close`）
-- `qwerty-learner.showTranslation`：是否默认显示释义（默认 `true`）
-- `qwerty-learner.chapterLength`：每章单词数（默认 `20`）
-- `qwerty-learner.wordExerciseTime`：每个单词重复练习次数（默认 `1`）
-- `qwerty-learner.random`：是否章节内随机给词（默认 `false`）
-- `qwerty-learner.chapterCycle`：是否章节循环（默认 `false`）
-- `qwerty-learner.ignoreCase`：比对输入时是否忽略大小写（默认 `false`）
-- `qwerty-learner.customDictPaths`：本地自定义 `.json` 词典文件或目录路径列表
-- `qwerty-learner.dictSources`：在线拉取词典的镜像源列表（按顺序自动兜底）
+| 配置项 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `qwerty-learner.inputMode` | `"auto"` | 输入拦截模式：`auto`（优先无痕 `type`，遇 Vim 冲突自动降级）/ `typeCommand` / `documentEdit` |
+| `qwerty-learner.keySound` | `true` | 是否开启打字按键音效 |
+| `qwerty-learner.voiceType` | `"us"` | 英语发音口音（`us` / `uk` / `close`；日语/德语等词典自动匹配对应语种） |
+| `qwerty-learner.phonetic` | `"us"` | 状态栏音标显示（`us` / `uk` / `close`） |
+| `qwerty-learner.showTranslation` | `true` | 是否默认显示中文释义 |
+| `qwerty-learner.showExampleInTooltip` | `true` | 鼠标悬停状态栏单词时，是否加载并显示例句、常用搭配与记忆技巧 |
+| `qwerty-learner.chapterLength` | `20` | 每章包含的单词数量（1–200） |
+| `qwerty-learner.wordExerciseTime` | `1` | 每个单词的重复练习次数 |
+| `qwerty-learner.random` | `false` | 是否章节内随机顺序给词 |
+| `qwerty-learner.chapterCycle` | `false` | 是否默认开启章节循环 |
+| `qwerty-learner.ignoreCase` | `false` | 比对输入时是否忽略大小写 |
+| `qwerty-learner.placeholder` | `"-"` | 默写模式下未输入字符的占位符（`_` / `*` / `-` / 空） |
+| `qwerty-learner.customDictPaths` | `[]` | 本地自定义 `.json` 词典文件或文件夹路径列表 |
+| `qwerty-learner.dictSources` | 三级官方源 | 在线拉取词典的基础 URL 列表（按顺序自动兜底） |
+| `qwerty-learner.exampleSources` | 双源 CDN | 在线拉取例句与记忆搭配的基础 URL 列表 |
+| `qwerty-learner.audioCacheLimitMB` | `50` | 本地发音 MP3 缓存上限（MB） |
 
-### 自定义本地词库格式
+### 导入本地自定义词库
 
-本地 `.json` 文件遵循与 [Qwerty Learner](https://github.com/RealKai42/qwerty-learner) 一致的格式：
+在设置 `qwerty-learner.customDictPaths` 中填入 `.json` 文件路径或文件夹路径（支持 `~/` 缩写），即可在 `Change Dictionary` 中看到自己的词库。JSON 格式与网页版完全兼容：
 
 ```json
 [
@@ -103,9 +119,24 @@
 ]
 ```
 
-## ❤️ 支持项目
+---
 
-如果 Qwerty Learner 对你的工作和学习有帮助，欢迎给仓库点个 Star，或前往 [qwerty.kaiyi.cool](https://qwerty.kaiyi.cool/) 了解更多与支持开源维护。
+## ❓ 常见问题（FAQ）
+
+- **装了 VSCodeVim / Neovim 插件能用吗？**  
+  可以。`inputMode` 默认为 `auto`，检测到 `type` 命令被占用时会自动切换到文档兼容模式，无需手动折腾。
+- **在 Remote SSH / WSL / Dev Container 里有声音吗？**  
+  有。插件声明为 UI 扩展（`extensionKind: ["ui"]`），发音与按键音都在本地电脑直接播放。
+- **断网/离线环境能用吗？**  
+  默认 CET-4 已内置离线可用；其他词典、例句及听过的发音一旦拉取过就会缓存在本地，后续断网也能正常练习与播放。
+- **如何彻底重置或释放缓存？**  
+  命令面板执行 `Qwerty Learner: Clear Cache` 即可一键清空下载的词典、例句与音频缓存（不会删除你的学习进度和错词本）。
+
+---
+
+## ❤️ 支持与开源
+
+本项目是 [Qwerty Learner](https://github.com/RealKai42/qwerty-learner) 生态的官方 VS Code 插件。如果它帮你在日常开发中顺手记住了更多单词，欢迎给仓库点个 Star，或前往 [qwerty.kaiyi.cool](https://qwerty.kaiyi.cool/) 支持开源持续维护。
 
 ## 🌟 Stargazers over time
 

@@ -6,6 +6,7 @@ import { VoiceService } from './audio/VoiceService'
 import { PluginState, WRONG_WORDS_DICT_ID } from './core/PluginState'
 import { DictCatalog } from './dicts/DictCatalog'
 import { DEFAULT_DICT_SOURCES, DictManager } from './dicts/DictManager'
+import { DEFAULT_EXAMPLE_SOURCES, ExampleService, highlightWordInSentence } from './dicts/ExampleService'
 import { InputInterceptor } from './input/InputInterceptor'
 import { DictionaryResource, ExtensionConfig, Word } from './typings'
 import { WrongWordStore } from './storage/WrongWordStore'
@@ -42,6 +43,7 @@ function readConfig(): ExtensionConfig {
     voiceType: cfg.get('voiceType', 'us'),
     phonetic: cfg.get('phonetic', 'us'),
     showTranslation: cfg.get('showTranslation', true),
+    showExampleInTooltip: cfg.get('showExampleInTooltip', true),
     chapterLength: cfg.get('chapterLength', 20),
     wordExerciseTime: cfg.get('wordExerciseTime', 1),
     highlightWrongColor: cfg.get('highlightWrongColor', '#EE3D11'),
@@ -52,6 +54,7 @@ function readConfig(): ExtensionConfig {
     chapterCycle: cfg.get('chapterCycle', false),
     ignoreCase: cfg.get('ignoreCase', false),
     dictSources: cfg.get('dictSources', DEFAULT_DICT_SOURCES),
+    exampleSources: cfg.get('exampleSources', DEFAULT_EXAMPLE_SOURCES),
     customDictPaths: cfg.get('customDictPaths', []),
     audioCacheLimitMB: cfg.get('audioCacheLimitMB', 50),
   }
@@ -79,6 +82,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const voiceService = new VoiceService(storageDir, audioPlayer, readConfig().audioCacheLimitMB)
   const dictCatalog = new DictCatalog(extensionPath)
   const dictManager = new DictManager(extensionPath, storageDir)
+  const exampleService = new ExampleService(storageDir)
   const wrongWordStore = new WrongWordStore(storageDir)
 
   // Resolve initial dictionary (bundled CET-4 guarantees instant offline activation)
@@ -155,8 +159,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       md.appendText('点击复制当前单词')
       return md
     }
+    if (!pluginState.wordVisibility) {
+      md.appendMarkdown('**默写模式中**\n\n按 `Alt+V` / `Ctrl+Alt+V` 显示单词 · 点击可复制当前单词')
+      return md
+    }
+    const cfg = readConfig()
+    const lang = word.language ?? pluginState.dict.language
     const phonetic = pluginState.getCurrentPhonetic(word)
     const wrongCount = wrongWordStore.getWrongCount(word.name)
+
     md.appendMarkdown(`**${word.name}**${phonetic ? `  \`/${phonetic}/\`` : ''}\n\n`)
     if (word.notation) {
       md.appendMarkdown(`${word.notation}\n\n`)
@@ -164,6 +175,30 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (word.trans.length > 0) {
       md.appendMarkdown(`${word.trans.join('\n\n')}\n\n`)
     }
+
+    if (cfg.showExampleInTooltip) {
+      exampleService.ensureLoaded(lang, cfg.exampleSources, () => {
+        if (pluginState.isStart) {
+          wordBar.tooltip = buildWordTooltip()
+        }
+      })
+      const { example, note } = exampleService.lookup(word, lang)
+      if (example) {
+        const sentence = example.ja || highlightWordInSentence(example.en, word.name, example.form)
+        md.appendMarkdown(`---\n**例句**\n\n> ${sentence}\n>\n> ${example.zh}\n\n`)
+      }
+      if (note?.c && note.c.length > 0) {
+        const collocations = note.c
+          .slice(0, 3)
+          .map(([expr, zh]) => `\`${expr}\` ${zh}`)
+          .join(' · ')
+        md.appendMarkdown(`**常用搭配**：${collocations}\n\n`)
+      }
+      if (note?.m) {
+        md.appendMarkdown(`**记忆 / 用法**：${note.m}\n\n`)
+      }
+    }
+
     if (wrongCount > 0) {
       md.appendMarkdown(`错词记录：已错 **${wrongCount}** 次\n\n`)
     }
@@ -522,8 +557,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
 
     vscode.commands.registerCommand(CMD.clearCache, async () => {
-      await Promise.all([dictManager.clearCache(), voiceService.clearCache()])
-      void vscode.window.showInformationMessage('Qwerty Learner: 已清空在线词典与发音缓存。')
+      await Promise.all([dictManager.clearCache(), voiceService.clearCache(), exampleService.clearCache()])
+      void vscode.window.showInformationMessage('Qwerty Learner: 已清空在线词典、例句与发音缓存。')
     }),
   )
 }
