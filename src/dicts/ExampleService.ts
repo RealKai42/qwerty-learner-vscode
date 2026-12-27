@@ -64,6 +64,32 @@ function parseWordExample(raw: unknown): WordExample | undefined {
   }
 }
 
+/** Normalize Chinese meanings so part-of-speech labels and punctuation do not block matching. */
+function meaningKey(trans: readonly string[] | undefined): string {
+  const text = (trans ?? []).join('；')
+  return text.replace(/[^\u4e00-\u9fff]/g, '') || text.trim()
+}
+
+function parsePhraseExample(raw: unknown, trans: readonly string[] | undefined): WordExample | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as Record<string, unknown>
+  const key = meaningKey(trans)
+  if (key && Array.isArray(obj.other)) {
+    for (const candidate of obj.other) {
+      if (!candidate || typeof candidate !== 'object') continue
+      const item = candidate as Record<string, unknown>
+      if (
+        Array.isArray(item.for) &&
+        item.for.some((text) => typeof text === 'string' && meaningKey([text]) === key)
+      ) {
+        const matched = parseWordExample(item)
+        if (matched) return matched
+      }
+    }
+  }
+  return parseWordExample(obj)
+}
+
 function parseWordNote(raw: unknown): WordNote | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const obj = raw as Record<string, unknown>
@@ -87,7 +113,7 @@ export function highlightWordInSentence(
   if (!sentence) return ''
   const target = (form || word).trim()
   if (!target) return escapeSegment(sentence)
-  const isAsciiWord = /^[A-Za-z][A-Za-z0-9'\- ]*$/.test(target)
+  const isAsciiWord = /^[A-Za-z](?:[A-Za-z0-9'\- ]*[A-Za-z0-9])?$/.test(target)
   const pattern = isAsciiWord
     ? new RegExp(`\\b(${escapeRegExp(target)})\\b`, 'i')
     : new RegExp(`(${escapeRegExp(target)})`, 'i')
@@ -110,6 +136,7 @@ export class ExampleService {
   private readonly fetchImpl: FetchLike
 
   private enExamples: Record<string, unknown> | null = null
+  private enPhrases: Record<string, unknown> | null = null
   private enNotes: Record<string, unknown> | null = null
   private jaEntries: Record<string, unknown> | null = null
 
@@ -157,6 +184,14 @@ export class ExampleService {
             : undefined
         example = parseWordExample(rawExample)
       }
+      if (!example && this.enPhrases) {
+        const rawPhrase = Object.hasOwn(this.enPhrases, name)
+          ? this.enPhrases[name]
+          : Object.hasOwn(this.enPhrases, lower)
+            ? this.enPhrases[lower]
+            : undefined
+        example = parsePhraseExample(rawPhrase, word.trans)
+      }
 
       let note: WordNote | undefined
       if (this.enNotes) {
@@ -191,6 +226,7 @@ export class ExampleService {
       this.lastSourcesKey = sourcesKey
       this.cacheGeneration += 1
       this.inFlight.clear()
+      this.pendingListeners.clear()
       this.failedAt.clear()
     }
 
@@ -208,6 +244,11 @@ export class ExampleService {
           this.enExamples = data
         })
       }
+      if (!this.enPhrases && !this.isInCooldown('phrases.json')) {
+        this.scheduleLoad('phrases.json', sources, onLoaded, (data) => {
+          this.enPhrases = data
+        })
+      }
       if (!this.enNotes && !this.isInCooldown('notes.json')) {
         this.scheduleLoad('notes.json', sources, onLoaded, (data) => {
           this.enNotes = data
@@ -220,6 +261,7 @@ export class ExampleService {
     this.cacheGeneration += 1
     this.inFlight.clear()
     this.enExamples = null
+    this.enPhrases = null
     this.enNotes = null
     this.jaEntries = null
     this.failedAt.clear()

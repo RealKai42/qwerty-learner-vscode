@@ -1,4 +1,4 @@
-import { compareWord, formatTranslationText, shuffleArray } from './wordUtils'
+import { compareRomajiWord, compareWord, formatTranslationText, shuffleArray } from './wordUtils'
 import { DictionaryResource, ExtensionConfig, Word } from '../typings'
 import { MementoLike, ProgressStore } from '../storage/ProgressStore'
 
@@ -28,6 +28,7 @@ export class PluginState {
   private _readOnlyMode = false
   private _randomMode: boolean
   private curInput = ''
+  private activeMatchedSpelling: string | null = null
   private currentExerciseCount = 0
 
   private cachedSlice: {
@@ -72,7 +73,7 @@ export class PluginState {
     this.dictWords = words
     this.dictRevision += 1
     this.cachedSlice = null
-    this.curInput = ''
+    this.clearInput()
     this.hasWrong = false
     this.currentExerciseCount = 0
 
@@ -110,7 +111,7 @@ export class PluginState {
   public set chapter(value: number) {
     this._chapter = this.clampChapter(value)
     this._order = 0
-    this.curInput = ''
+    this.clearInput()
     this.hasWrong = false
     this.currentExerciseCount = 0
     this.cachedSlice = null
@@ -123,7 +124,7 @@ export class PluginState {
 
   public set order(value: number) {
     this._order = this.clampOrder(value)
-    this.curInput = ''
+    this.clearInput()
     this.hasWrong = false
     this.currentExerciseCount = 0
     this.saveProgress()
@@ -153,7 +154,7 @@ export class PluginState {
   public set randomMode(value: boolean) {
     this._randomMode = value
     this.cachedSlice = null
-    this.curInput = ''
+    this.clearInput()
     this.hasWrong = false
     this.currentExerciseCount = 0
     this.callbacks.persistFlag?.('randomMode', value)
@@ -225,7 +226,7 @@ export class PluginState {
       this._chapter = this.clampChapter(this._chapter)
       this.cachedSlice = null
       this._order = this.clampOrder(this._order)
-      this.curInput = ''
+      this.clearInput()
       this.hasWrong = false
       this.currentExerciseCount = 0
     }
@@ -234,7 +235,7 @@ export class PluginState {
   public syncRandomFromConfig(value: boolean): void {
     this._randomMode = value
     this.cachedSlice = null
-    this.curInput = ''
+    this.clearInput()
     this.hasWrong = false
     this.currentExerciseCount = 0
     this.callbacks.persistFlag?.('randomMode', value)
@@ -294,12 +295,21 @@ export class PluginState {
 
     this.curInput += ch
     const ignoreCase = this.callbacks.getConfig().ignoreCase
+    const effectiveLanguage = word.language ?? this.dict.language
+    if (effectiveLanguage === 'romaji') {
+      const { result, matchedSpelling } = compareRomajiWord(word.name, this.curInput, ignoreCase)
+      if (matchedSpelling !== null) {
+        this.activeMatchedSpelling = matchedSpelling
+      }
+      return result
+    }
+    this.activeMatchedSpelling = null
     return compareWord(word.name, this.curInput, ignoreCase)
   }
 
   public wrongInput(): void {
     this.hasWrong = true
-    this.curInput = ''
+    this.clearInput()
   }
 
   public clearWrong(): void {
@@ -310,7 +320,7 @@ export class PluginState {
    * Advance exercise count or move to next word when required repetitions are finished.
    */
   public finishWord(): { movedToNextWord: boolean; chapterCompleted: boolean } {
-    this.curInput = ''
+    this.clearInput()
     this.currentExerciseCount += 1
     const targetReps = Math.max(1, this.callbacks.getConfig().wordExerciseTime)
     if (this.currentExerciseCount >= targetReps) {
@@ -321,7 +331,7 @@ export class PluginState {
   }
 
   public prevWord(): void {
-    this.curInput = ''
+    this.clearInput()
     this.hasWrong = false
     this.currentExerciseCount = 0
 
@@ -338,7 +348,7 @@ export class PluginState {
   }
 
   public nextWord(): boolean {
-    this.curInput = ''
+    this.clearInput()
     this.hasWrong = false
     this.currentExerciseCount = 0
 
@@ -403,7 +413,8 @@ export class PluginState {
     if (this._wordVisibility || placeholder === '') {
       return this.curInput
     }
-    const remaining = Math.max(0, word.name.length - this.curInput.length)
+    const targetLen = (this.activeMatchedSpelling ?? word.name).length
+    const remaining = Math.max(0, targetLen - this.curInput.length)
     return this.curInput + placeholder.repeat(remaining)
   }
 
@@ -434,6 +445,11 @@ export class PluginState {
       return word.ukphone || word.usphone || ''
     }
     return word.usphone || word.ukphone || ''
+  }
+
+  private clearInput(): void {
+    this.curInput = ''
+    this.activeMatchedSpelling = null
   }
 
   private clampChapter(value: number): number {

@@ -55,6 +55,28 @@ describe('ExampleService', () => {
           { status: 200, headers: { 'content-type': 'application/json' } },
         )
       }
+      if (target.endsWith('/phrases.json')) {
+        return new Response(
+          JSON.stringify({
+            'at a loss': {
+              en: 'I was at a loss when she suddenly started crying.',
+              zh: '她突然哭起来，我一时不知所措。',
+              other: [
+                {
+                  for: ['不知所措；亏本'],
+                  en: 'The shop had to sell the old stock at a loss.',
+                  zh: '这家商店只好亏本出售旧库存。',
+                },
+              ],
+            },
+            'A/B testing': {
+              en: 'We used A/B testing to find which headline worked better.',
+              zh: '我们用分组对照测试来找出哪个标题效果更好。',
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      }
       return new Response(
         JSON.stringify({
           cancel: { c: [['cancel out', '抵消'], ['', '空搭配']], m: '记住取消。' },
@@ -69,7 +91,7 @@ describe('ExampleService', () => {
     await new Promise<void>((resolve) => {
       service.ensureLoaded('en', ['https://mirror.test/examples'], () => {
         readyCount += 1
-        if (readyCount >= 2) resolve()
+        if (readyCount >= 3) resolve()
       })
     })
 
@@ -80,6 +102,14 @@ describe('ExampleService', () => {
     expect(service.lookup({ name: 'corrupt', trans: ['测试'] }, 'en')).toEqual({})
     expect(service.lookup({ name: 'badnote', trans: ['测试'] }, 'en')).toEqual({})
     expect(service.lookup({ name: 'cancel', trans: ['取消'] }, 'en').note?.c).toEqual([['cancel out', '抵消']])
+    // Phrase lookup: default meaning vs meaning-specific override in `other`
+    expect(service.lookup({ name: 'at a loss', trans: ['不知所措'] }, 'en').example?.zh).toBe(
+      '她突然哭起来，我一时不知所措。',
+    )
+    expect(service.lookup({ name: 'at a loss', trans: ['prep. 不知所措, 亏本'] }, 'en').example?.zh).toBe(
+      '这家商店只好亏本出售旧库存。',
+    )
+    expect(service.lookup({ name: 'A/B testing', trans: ['分组对照测试'] }, 'en').example?.en).toContain('A/B testing')
   })
 
   it('deduplicates callbacks and recovers cleanly after clearCache() or source changes while in-flight', async () => {
@@ -95,6 +125,12 @@ describe('ExampleService', () => {
       if (target.endsWith('/en.json')) {
         return new Response(
           JSON.stringify({ cancel: { en: 'We had to cancel the trip.', zh: '我们不得不取消旅行。' } }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      }
+      if (target.endsWith('/phrases.json')) {
+        return new Response(
+          JSON.stringify({ 'KV cache': { en: 'The KV cache speeds up inference.', zh: '键值缓存可加速推理。' } }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         )
       }
@@ -115,7 +151,7 @@ describe('ExampleService', () => {
     await new Promise<void>((resolve) => {
       const onReady = () => {
         notifyCalls += 1
-        if (notifyCalls === 2) resolve()
+        if (notifyCalls === 3) resolve()
       }
       service.ensureLoaded('en', ['https://healthy.test/examples'], onReady)
       service.ensureLoaded('en', ['https://healthy.test/examples'], onReady)
@@ -126,8 +162,9 @@ describe('ExampleService', () => {
     staleGate.resolve(new Response('503', { status: 503 }))
     await Promise.resolve()
 
-    expect(notifyCalls).toBe(2)
+    expect(notifyCalls).toBe(3)
     expect(service.lookup({ name: 'cancel', trans: [] }, 'en').example?.zh).toBe('我们不得不取消旅行。')
+    expect(service.lookup({ name: 'KV cache', trans: [] }, 'code').example?.zh).toBe('键值缓存可加速推理。')
   })
 
   it('loads Japanese examples and notes keyed by name + notation', async () => {

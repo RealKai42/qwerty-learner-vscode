@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { matchRomajiInput } from '../src/core/kana'
 import {
+  compareRomajiWord,
   compareWord,
   escapeMarkdown,
   formatTranslationText,
@@ -99,5 +101,29 @@ describe('wordUtils', () => {
     expect(escaped).toContain('\\*bold\\*')
     expect(escaped).toContain('\\`code\\`')
     expect(escapeMarkdown('$(terminal)', true)).toBe('\\\\$\\(terminal\\)')
+  })
+
+  it('matches Japanese romaji with mixed Hepburn, Kunrei-shiki, and nasal nn/n variants', () => {
+    expect(matchRomajiInput('shinbun', 'si')).toBe('sinbun')
+    expect(matchRomajiInput('shinbun', 'sinbun')).toBe('sinbun')
+    expect(matchRomajiInput('shinbun', 'shinnbun')).toBe('shinnbun')
+    expect(matchRomajiInput('tsuchi', 'tuti')).toBe('tuti')
+    expect(matchRomajiInput('tsuchi', 'tuchi')).toBe('tuchi')
+    expect(matchRomajiInput('fujisan', 'huzisan')).toBe('huzisan')
+    expect(matchRomajiInput("kan'i", 'kanni')).toBe('kanni')
+    expect(matchRomajiInput("kan'i", "kan'i")).toBe("kan'i")
+    expect(matchRomajiInput("kan'i", 'kani')).toBeNull()
+    expect(matchRomajiInput("min'na", 'minna')).toBe('minna')
+    expect(matchRomajiInput("min'na", 'minnna')).toBe('minnna')
+    expect(matchRomajiInput('matcha', 'mattya')).toBe('mattya')
+    expect(matchRomajiInput('matcha', 'maccha')).toBe('maccha')
+    expect(matchRomajiInput('shinbun', 'sx')).toBeNull()
+    expect(matchRomajiInput('Shinbun', 'si', false)).toBeNull()
+    expect(matchRomajiInput('Shinbun', 'Si', false)).toBe('Sinbun')
+    expect(matchRomajiInput('Shinbun', 'si', true)).toBe('Sinbun')
+
+    expect(compareRomajiWord('shinbun', 'si')).toEqual({ result: -1, matchedSpelling: 'sinbun' })
+    expect(compareRomajiWord('shinbun', 'sinbun')).toEqual({ result: -2, matchedSpelling: 'sinbun' })
+    expect(compareRomajiWord('shinbun', 'sx')).toEqual({ result: 1, matchedSpelling: null })
   })
 })

@@ -228,4 +228,65 @@ describe('PluginState', () => {
     expect(state.getProgress('cet4').chapter).toBe(1)
     expect(state.getProgress('cet4').order).toBe(1)
   })
+
+  it('supports mixed Hepburn/Kunrei Japanese romaji typing and adjusts dictation placeholder length', () => {
+    const jaDict: DictionaryResource = {
+      ...sampleDict,
+      id: 'japanese002-zh',
+      name: 'N5',
+      url: 'N5.json',
+      language: 'romaji',
+      languageCategory: 'ja',
+    }
+    const jaWords: Word[] = [
+      { name: 'shinbun', trans: ['报纸'], notation: '新聞(しんぶん)' },
+      { name: 'tsukue', trans: ['书桌'], notation: '机(つくえ)' },
+    ]
+    const memento = createMemoryMemento()
+    const cfg = createConfig({ placeholder: '-' })
+    const state = new PluginState(jaDict, jaWords, memento, { getConfig: () => cfg })
+
+    state.wordVisibility = false
+    expect(state.getInputBarText()).toBe('-------')
+
+    expect(state.applyInputChar('s')).toBe(-1)
+    expect(state.getInputBarText()).toBe('s------')
+
+    // Switching to Kunrei 'si' shrinks remaining dictation placeholders from 7 total to 6 total
+    expect(state.applyInputChar('i')).toBe(-1)
+    expect(state.getInputBarText()).toBe('si----')
+
+    // Wrong key keeps stable length during highlight, then resets to original length after wrongInput()
+    expect(state.applyInputChar('x')).toBe(2)
+    expect(state.getInputBarText()).toBe('six---')
+    state.wrongInput()
+    expect(state.getInputBarText()).toBe('-------')
+
+    // Complete word using mixed Kunrei + nn nasal spelling ('sinn' + 'bun')
+    for (const ch of 'sinnbu') {
+      expect(state.applyInputChar(ch)).toBe(-1)
+    }
+    expect(state.applyInputChar('n')).toBe(-2)
+    expect(state.finishWord()).toEqual({ movedToNextWord: true, chapterCompleted: false })
+    expect(state.currentWord?.name).toBe('tsukue')
+    expect(state.getInputBarText()).toBe('------')
+  })
+
+  it('applies romaji matching for Japanese words inside wrong-words review mode', () => {
+    const wrongDict: DictionaryResource = {
+      ...sampleDict,
+      id: WRONG_WORDS_DICT_ID,
+      name: '错词本复习',
+      language: 'en',
+    }
+    const mixedWords: Word[] = [{ name: 'chiisai', trans: ['小的'], language: 'romaji' }]
+    const state = new PluginState(wrongDict, mixedWords, createMemoryMemento(), {
+      getConfig: () => createConfig(),
+    })
+
+    for (const ch of 'tiisa') {
+      expect(state.applyInputChar(ch)).toBe(-1)
+    }
+    expect(state.applyInputChar('i')).toBe(-2)
+  })
 })

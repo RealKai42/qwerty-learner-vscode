@@ -1,4 +1,5 @@
 import { LanguageType, RawWord, Word } from '../typings'
+import { matchRomajiInput } from './kana'
 
 /**
  * Strip control chars and newlines so VS Code StatusBarItems never misalign (Issue #56).
@@ -78,6 +79,24 @@ export function compareWord(target: string, input: string, ignoreCase = false): 
     }
   }
   return rhs.length > lhs.length ? lhs.length : -2
+}
+
+/**
+ * Compare Japanese romaji word allowing mixed Hepburn / Kunrei-shiki / `nn` spellings.
+ */
+export function compareRomajiWord(
+  target: string,
+  input: string,
+  ignoreCase = false,
+): { result: number; matchedSpelling: string | null } {
+  const matched = matchRomajiInput(target, input, ignoreCase)
+  if (matched === null) {
+    return { result: Math.max(0, input.length - 1), matchedSpelling: null }
+  }
+  if (input.length === matched.length) {
+    return { result: -2, matchedSpelling: matched }
+  }
+  return { result: -1, matchedSpelling: matched }
 }
 
 /**
