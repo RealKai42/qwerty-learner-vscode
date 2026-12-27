@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.4.0). Defaults to v<package.json version>.'
+        description: 'Release tag (e.g. v0.5.0). Defaults to v<package.json version>.'
         required: false
         type: string
 
@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -30,14 +32,20 @@ jobs:
 
       - name: Validate version matches tag
         id: version
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           PKG_VERSION=$(node -p "require('./package.json').version")
           TAG_NAME="${GITHUB_REF_NAME}"
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            TAG_NAME="${{ inputs.tag }}"
+            TAG_NAME="${INPUT_TAG}"
             if [ -z "$TAG_NAME" ]; then
               TAG_NAME="v${PKG_VERSION}"
             fi
+          fi
+          if ! [[ "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: Invalid tag format ($TAG_NAME)"
+            exit 1
           fi
           if [ "$TAG_NAME" != "v${PKG_VERSION}" ]; then
             echo "ERROR: Tag ($TAG_NAME) does not match package.json version (v${PKG_VERSION})"
@@ -49,37 +57,52 @@ jobs:
       - name: Run quality checks
         run: npm run check
 
-      - name: Package VSIX
+      - name: Package VSIX and verify bundle hygiene
+        id: pkg
         run: |
           npm run package
           VSIX=$(ls -1 *.vsix | head -n 1)
+          SIZE=$(stat -c%s "$VSIX")
+          echo "Packaged $VSIX ($SIZE bytes)"
+          if [ "$SIZE" -gt 5242880 ]; then
+            echo "ERROR: VSIX exceeds 5 MB limit ($SIZE bytes)"
+            exit 1
+          fi
+          if unzip -l "$VSIX" | grep -q '\.node$'; then
+            echo "ERROR: Native .node binary found inside VSIX"
+            exit 1
+          fi
           echo "vsix=${VSIX}" >> "$GITHUB_OUTPUT"
-        id: pkg
 
       - name: Publish to VS Code Marketplace
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          VSIX_FILE: ${{ steps.pkg.outputs.vsix }}
         run: |
           if [ -z "$VSCE_PAT" ]; then
             echo "::warning::VSCE_PAT secret is not set; skipping VS Code Marketplace publish."
             exit 0
           fi
-          npx @vscode/vsce publish --packagePath "${{ steps.pkg.outputs.vsix }}" -p "$VSCE_PAT"
+          npx --no-install vsce publish --packagePath "$VSIX_FILE" -p "$VSCE_PAT"
 
       - name: Publish to Open VSX Registry
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          VSIX_FILE: ${{ steps.pkg.outputs.vsix }}
         run: |
           if [ -z "$OVSX_PAT" ]; then
             echo "::warning::OVSX_PAT secret is not set; skipping Open VSX publish."
             exit 0
           fi
-          npx --yes ovsx publish "${{ steps.pkg.outputs.vsix }}" -p "$OVSX_PAT"
+          npx --no-install ovsx publish "$VSIX_FILE" -p "$OVSX_PAT"
 
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          VSIX_FILE: ${{ steps.pkg.outputs.vsix }}
         run: |
-          gh release create "${{ steps.version.outputs.tag }}" "${{ steps.pkg.outputs.vsix }}" \
-            --title "Qwerty Learner VSCode ${{ steps.version.outputs.tag }}" \
+          gh release create "$RELEASE_TAG" "$VSIX_FILE" \
+            --target "$GITHUB_SHA" \
+            --title "Qwerty Learner VSCode ${RELEASE_TAG}" \
             --generate-notes

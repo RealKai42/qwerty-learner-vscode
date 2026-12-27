@@ -110,7 +110,7 @@
 
 ### 导入本地自定义词库
 
-在设置 `qwerty-learner.customDictPaths` 中填入 `.json` 文件或文件夹的绝对路径（macOS / Linux 也支持 `~/`），即可在 `Change Dictionary` 中看到自己的词库。JSON 词条格式与网页版兼容（当前默认按英语发音）：
+在设置 `qwerty-learner.customDictPaths` 中填入 `.json` 文件或文件夹的绝对路径（支持 `~/` 缩写），即可在 `Change Dictionary` 中看到自己的词库。JSON 词条格式与网页版兼容（当前默认按英语发音）：
 
 ```json
 [

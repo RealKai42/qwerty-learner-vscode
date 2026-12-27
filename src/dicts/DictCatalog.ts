@@ -1,9 +1,20 @@
 import crypto from 'crypto'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import { DictionaryResource } from '../typings'
 
 export const DEFAULT_DICT_ID = 'cet4'
+
+export function expandHomePath(rawPath: string): string {
+  if (rawPath === '~') {
+    return os.homedir()
+  }
+  if (rawPath.startsWith('~/') || rawPath.startsWith('~\\')) {
+    return path.join(os.homedir(), rawPath.slice(2))
+  }
+  return rawPath
+}
 
 export class DictCatalog {
   private readonly catalogPath: string
@@ -44,11 +55,14 @@ export class DictCatalog {
   }
 
   public findById(id: string, customPaths: string[] = []): DictionaryResource | undefined {
-    return this.getAll(customPaths).find((d) => d.id === id)
+    const builtin = this.builtinDicts.find((d) => d.id === id)
+    if (builtin) return builtin
+    if (customPaths.length === 0) return undefined
+    return this.scanCustomDicts(customPaths).find((d) => d.id === id)
   }
 
-  public getDefault(customPaths: string[] = []): DictionaryResource {
-    return this.findById(DEFAULT_DICT_ID, customPaths) ?? this.builtinDicts[0]
+  public getDefault(): DictionaryResource {
+    return this.builtinDicts.find((d) => d.id === DEFAULT_DICT_ID) ?? this.builtinDicts[0]
   }
 
   private scanCustomDicts(customPaths: string[]): DictionaryResource[] {
@@ -86,9 +100,7 @@ export class DictCatalog {
 
     for (const rawPath of customPaths) {
       if (typeof rawPath !== 'string' || !rawPath.trim()) continue
-      const expanded = rawPath.startsWith('~') && process.env.HOME
-        ? path.join(process.env.HOME, rawPath.slice(1))
-        : rawPath
+      const expanded = expandHomePath(rawPath.trim())
       try {
         const stat = fs.statSync(expanded)
         if (stat.isFile()) {

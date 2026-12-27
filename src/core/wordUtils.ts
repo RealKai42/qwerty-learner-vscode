@@ -104,3 +104,13 @@ export function formatTranslationText(word: Word): string {
   }
   return transText
 }
+
+/**
+ * Escape Markdown metacharacters so remote dictionary, example, or note text can never inject links
+ * or break formatting inside MarkdownString tooltips.
+ * Set `escapeCodicons = true` only when rendering inside a MarkdownString with `supportThemeIcons = true`.
+ */
+export function escapeMarkdown(text: string, escapeCodicons = false): string {
+  const escaped = text.replace(/[\r\n]+/g, ' ').replace(/([\\`*_{}[\]()#+\-.!|>~<])/g, '\\$1')
+  return escapeCodicons ? escaped.replace(/\$\\\(/g, '\\\\$\\(') : escaped
+}

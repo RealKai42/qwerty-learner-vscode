@@ -1,15 +1,28 @@
+import crypto from 'crypto'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 import { LanguageType, Word, WrongWordRecord } from '../typings'
 
+export interface RecordWrongOptions {
+  /** When true (e.g. practicing inside Wrong Words mode), keep the existing original source dictionary. */
+  preserveSource?: boolean
+}
+
+function escapeTableCell(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').trim()
+}
+
 /**
  * Structured wrong-words storage persisted under `globalStorageUri/wrong-words.json`.
  * Never writes inside the extension installation directory (survives updates & read-only installs).
+ * Keys entries by `(language, lowercase name, notation)` so cross-language homographs and
+ * Japanese homophones never collide.
  */
 export class WrongWordStore {
   private readonly filePath: string
   private records = new Map<string, WrongWordRecord>()
+  private saveQueue: Promise<void> = Promise.resolve()
 
   constructor(storageDir: string) {
     this.filePath = path.join(storageDir, 'wrong-words.json')
@@ -20,10 +33,18 @@ export class WrongWordStore {
     return this.filePath
   }
 
-  public record(word: Word, dictId: string, dictName: string, language?: LanguageType): WrongWordRecord {
-    const key = this.makeKey(word.name)
+  public record(
+    word: Word,
+    dictId: string,
+    dictName: string,
+    language?: LanguageType,
+    options: RecordWrongOptions = {},
+  ): WrongWordRecord {
+    const effectiveLang = word.language ?? language
+    const key = this.makeKey(word.name, effectiveLang, word.notation)
     const existing = this.records.get(key)
-    const effectiveLang = word.language ?? language ?? existing?.language
+    const keepSource = Boolean(options.preserveSource && existing)
+
     const updated: WrongWordRecord = existing
       ? {
           ...existing,
@@ -31,9 +52,9 @@ export class WrongWordStore {
           usphone: word.usphone ?? existing.usphone,
           ukphone: word.ukphone ?? existing.ukphone,
           notation: word.notation ?? existing.notation,
-          language: effectiveLang,
-          dictId,
-          dictName,
+          language: effectiveLang ?? existing.language,
+          dictId: keepSource ? existing.dictId : dictId,
+          dictName: keepSource ? existing.dictName : dictName,
           wrongCount: existing.wrongCount + 1,
           lastWrongAt: Date.now(),
         }
@@ -55,8 +76,12 @@ export class WrongWordStore {
     return updated
   }
 
-  public getWrongCount(wordName: string): number {
-    return this.records.get(this.makeKey(wordName))?.wrongCount ?? 0
+  public getWrongCount(wordOrName: string | Word, language?: LanguageType): number {
+    if (typeof wordOrName === 'string') {
+      return this.records.get(this.makeKey(wordOrName, language))?.wrongCount ?? 0
+    }
+    const lang = wordOrName.language ?? language
+    return this.records.get(this.makeKey(wordOrName.name, lang, wordOrName.notation))?.wrongCount ?? 0
   }
 
   public list(): WrongWordRecord[] {
@@ -81,8 +106,8 @@ export class WrongWordStore {
     }))
   }
 
-  public remove(wordName: string): boolean {
-    const deleted = this.records.delete(this.makeKey(wordName))
+  public remove(wordName: string, language?: LanguageType, notation?: string): boolean {
+    const deleted = this.records.delete(this.makeKey(wordName, language, notation))
     if (deleted) {
       void this.save()
     }
@@ -117,10 +142,10 @@ export class WrongWordStore {
           : rec.ukphone
             ? `/${rec.ukphone}/`
             : ''
-      const trans = rec.trans.join('; ').replace(/\|/g, '\\|')
-      const safeName = rec.name.replace(/\|/g, '\\|')
-      const safeMeta = phoneOrNotation.replace(/\|/g, '\\|')
-      const safeDict = rec.dictName.replace(/\|/g, '\\|')
+      const trans = escapeTableCell(rec.trans.join('; '))
+      const safeName = escapeTableCell(rec.name).replace(/\*/g, '\\*')
+      const safeMeta = escapeTableCell(phoneOrNotation)
+      const safeDict = escapeTableCell(rec.dictName)
       lines.push(`| ${idx + 1} | **${safeName}** | ${safeMeta} | ${trans} | ${rec.wrongCount} | ${safeDict} |`)
     })
 
@@ -128,16 +153,19 @@ export class WrongWordStore {
     return lines.join('\n')
   }
 
-  public async save(): Promise<void> {
-    try {
-      await fsp.mkdir(path.dirname(this.filePath), { recursive: true })
-      const payload = JSON.stringify(this.list(), null, 2)
-      const tmpPath = `${this.filePath}.${process.pid}.${Date.now()}.tmp`
-      await fsp.writeFile(tmpPath, payload, 'utf8')
-      await fsp.rename(tmpPath, this.filePath)
-    } catch {
-      // Ignore storage write errors gracefully
-    }
+  public save(): Promise<void> {
+    const snapshot = JSON.stringify(this.list(), null, 2)
+    this.saveQueue = this.saveQueue.then(async () => {
+      const tmpPath = `${this.filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+      try {
+        await fsp.mkdir(path.dirname(this.filePath), { recursive: true })
+        await fsp.writeFile(tmpPath, snapshot, 'utf8')
+        await fsp.rename(tmpPath, this.filePath)
+      } catch {
+        await fsp.unlink(tmpPath).catch(() => undefined)
+      }
+    })
+    return this.saveQueue
   }
 
   private loadSync(): void {
@@ -160,7 +188,7 @@ export class WrongWordStore {
             wrongCount: typeof item.wrongCount === 'number' && item.wrongCount > 0 ? item.wrongCount : 1,
             lastWrongAt: typeof item.lastWrongAt === 'number' ? item.lastWrongAt : Date.now(),
           }
-          this.records.set(this.makeKey(rec.name), rec)
+          this.records.set(this.makeKey(rec.name, rec.language, rec.notation), rec)
         }
       }
     } catch {
@@ -168,7 +196,10 @@ export class WrongWordStore {
     }
   }
 
-  private makeKey(wordName: string): string {
-    return wordName.trim().toLowerCase()
+  private makeKey(wordName: string, language?: LanguageType, notation?: string): string {
+    const lang = language ?? 'en'
+    const normalizedName = wordName.trim().toLowerCase()
+    const normalizedNotation = (notation ?? '').trim()
+    return `${lang}\t${normalizedName}\t${normalizedNotation}`
   }
 }

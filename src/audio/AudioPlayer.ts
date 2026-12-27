@@ -1,4 +1,7 @@
-import { ChildProcess, execFileSync, spawn } from 'child_process'
+import { ChildProcess, spawn } from 'child_process'
+import fs from 'fs'
+import path from 'path'
+import { pathToFileURL } from 'url'
 import { KeySoundType } from '../typings'
 
 interface LinuxPlayer {
@@ -30,9 +33,9 @@ const MAX_WIN_WORKER_RESTARTS = 3
  * Isolated cross-platform audio player with ZERO native `.node` binaries.
  * - Windows: 1 persistent hidden PowerShell worker (preloaded SoundPlayer for WAV + MediaPlayer for MP3)
  * - macOS: native `afplay` with voice preemption & key-sound concurrency cap
- * - Linux: auto-detected system audio player with silent fallback
+ * - Linux: pure-Node PATH probe for system audio players with silent fallback
  *
- * Audio failures are always isolated and can never crash the VS Code Extension Host.
+ * Audio failures (including async stdin EPIPE) are always isolated and can never crash the Extension Host.
  */
 export class AudioPlayer {
   private readonly keySoundPaths: Record<KeySoundType, string>
@@ -82,8 +85,10 @@ export class AudioPlayer {
     if (this.disposed || !filePath) return
 
     if (this.platform === 'win32') {
-      const encodedPath = Buffer.from(filePath, 'utf8').toString('base64')
-      this.sendWinCommand(`VOICE ${encodedPath}`)
+      // Convert filesystem path to a valid RFC file:// URI so #, ?, % never break [Uri]::new(...)
+      const fileUri = pathToFileURL(filePath).href
+      const encodedUri = Buffer.from(fileUri, 'utf8').toString('base64')
+      this.sendWinCommand(`VOICE ${encodedUri}`)
       return
     }
     if (this.platform === 'darwin') {
@@ -128,10 +133,12 @@ export class AudioPlayer {
     this.activeKeyProcs.clear()
 
     if (this.winWorker) {
-      try {
-        this.winWorker.stdin?.write('EXIT\n')
-      } catch {
-        // Ignore
+      if (this.winWorker.stdin?.writable && !this.winWorker.stdin.destroyed) {
+        try {
+          this.winWorker.stdin.write('EXIT\n', () => undefined)
+        } catch {
+          // Ignore
+        }
       }
       try {
         this.winWorker.kill()
@@ -187,17 +194,23 @@ export class AudioPlayer {
   private ensureLinuxPlayers(): void {
     if (this.linuxProbed) return
     this.linuxProbed = true
-    this.linuxMp3Player = this.findFirstAvailable(LINUX_MP3_PLAYERS)
-    this.linuxWavPlayer = this.findFirstAvailable(LINUX_WAV_PLAYERS)
+    const pathDirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)
+    this.linuxMp3Player = this.findFirstAvailable(LINUX_MP3_PLAYERS, pathDirs)
+    this.linuxWavPlayer = this.findFirstAvailable(LINUX_WAV_PLAYERS, pathDirs)
   }
 
-  private findFirstAvailable(candidates: LinuxPlayer[]): LinuxPlayer | null {
+  private findFirstAvailable(candidates: LinuxPlayer[], pathDirs: string[]): LinuxPlayer | null {
     for (const candidate of candidates) {
-      try {
-        execFileSync('which', [candidate.bin], { stdio: 'ignore' })
-        return candidate
-      } catch {
-        // Not installed; try next
+      for (const dir of pathDirs) {
+        const full = path.join(dir, candidate.bin)
+        try {
+          if (fs.statSync(full).isFile()) {
+            fs.accessSync(full, fs.constants.X_OK)
+            return candidate
+          }
+        } catch {
+          // Not present, is a directory, or not executable
+        }
       }
     }
     return null
@@ -205,11 +218,13 @@ export class AudioPlayer {
 
   private sendWinCommand(cmd: string): void {
     const worker = this.ensureWinWorker()
-    if (!worker?.stdin?.writable) return
+    if (!worker?.stdin?.writable || worker.stdin.destroyed) return
     try {
-      worker.stdin.write(`${cmd}\n`)
+      worker.stdin.write(`${cmd}\n`, () => {
+        // Callback prevents unhandled error propagation on async write failure
+      })
     } catch {
-      // Worker will be lazily recreated on next call if under restart cap
+      if (this.winWorker === worker) this.winWorker = null
     }
   }
 
@@ -260,15 +275,19 @@ while ($true) {
   } elseif ($line.StartsWith('VOICE ')) {
     if ($null -ne $voicePlayer) {
       try {
-        $p = Decode-B64 ($line.Substring(6).Trim())
+        $uriStr = Decode-B64 ($line.Substring(6).Trim())
         $voicePlayer.Stop()
-        $voicePlayer.Open([Uri]::new($p))
+        $voicePlayer.Close()
+        $voicePlayer.Open([Uri]::new($uriStr))
         $voicePlayer.Play()
       } catch {}
     }
   } elseif ($line -eq 'STOP_VOICE') {
     if ($null -ne $voicePlayer) {
-      try { $voicePlayer.Stop() } catch {}
+      try {
+        $voicePlayer.Stop()
+        $voicePlayer.Close()
+      } catch {}
     }
   }
 }
@@ -287,12 +306,13 @@ if ($null -ne $voicePlayer) {
         },
       )
       this.winWorker = worker
-      worker.once('exit', () => {
+      const dropWorker = () => {
         if (this.winWorker === worker) this.winWorker = null
-      })
-      worker.once('error', () => {
-        if (this.winWorker === worker) this.winWorker = null
-      })
+      }
+      worker.once('exit', dropWorker)
+      worker.once('error', dropWorker)
+      // Critical: prevent unhandled async EPIPE errors on stdin from crashing the Extension Host
+      worker.stdin?.on('error', dropWorker)
       return worker
     } catch {
       return null

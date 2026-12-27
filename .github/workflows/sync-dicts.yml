@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -27,29 +29,87 @@ jobs:
       - name: Sync catalog from RealKai42/qwerty-learner
         run: npm run sync:dicts -- --remote
 
-      - name: Check for changes
-        id: diff
+      - name: Verify checks and VSIX bundle hygiene after sync
         run: |
-          if git diff --quiet assets/; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+          npm run check
+          npm run package
+          VSIX=$(ls -1 *.vsix | head -n 1)
+          SIZE=$(stat -c%s "$VSIX")
+          echo "Packaged $VSIX ($SIZE bytes)"
+          if [ "$SIZE" -gt 5242880 ]; then
+            echo "ERROR: VSIX exceeds 5 MB limit ($SIZE bytes)"
+            exit 1
           fi
+          if unzip -l "$VSIX" | grep -q '\.node$'; then
+            echo "ERROR: Native .node binary found inside VSIX"
+            exit 1
+          fi
+          rm -f *.vsix
 
-      - name: Open Pull Request
-        if: steps.diff.outputs.changed == 'true'
+      - name: Check for changes against master and open sync branch
+        id: diff
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          BRANCH="chore/sync-dicts-$(date +%Y%m%d)"
+          if git diff --quiet assets/; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BRANCH="chore/sync-dicts"
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          if git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" fetch --depth=1 origin "refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>/dev/null; then
+            if git diff --quiet "refs/remotes/origin/${BRANCH}" -- assets/dictionaries.json assets/dicts/CET4_T.json; then
+              echo "Synced assets already match open branch $BRANCH; skipping push."
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "branch_exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "branch_exists=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update Pull Request
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH_EXISTS: ${{ steps.diff.outputs.branch_exists }}
+        run: |
+          BRANCH="chore/sync-dicts"
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$BRANCH"
+          git checkout -B "$BRANCH"
           git add assets/dictionaries.json assets/dicts/CET4_T.json
           git commit -m "chore(dicts): sync dictionary catalog from qwerty-learner"
-          git push -u origin "$BRANCH"
-          gh pr create \
-            --title "chore(dicts): sync dictionary catalog from qwerty-learner" \
-            --body "Automated weekly sync of dictionary metadata catalog and bundled default dictionary from \`RealKai42/qwerty-learner\`." \
-            --base master \
-            --head "$BRANCH"
+
+          if [ "$BRANCH_EXISTS" = "true" ]; then
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push --force-with-lease origin "$BRANCH"
+          else
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push origin "$BRANCH"
+          fi
+
+          EXISTING=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$EXISTING" ]; then
+            cat <<'PRBODY' > /tmp/sync-pr-body.md
+          ## 改动说明
+
+          自动从 `RealKai42/qwerty-learner` 主仓库同步最新词典索引（`assets/dictionaries.json`）与内置默认词典（`assets/dicts/CET4_T.json`）。
+
+          ## 验证清单
+
+          - [x] 已在同步流水线内通过 `npm run check` 与 VSIX 体积/零 `.node` 门禁
+          - [ ] 请在合并前触发 `@codex review` 与人工复核
+
+          ## 维护者备注
+
+          本 PR 由定时任务自动维护，仅在维护者手动审核后合并。
+          PRBODY
+            gh pr create \
+              --title "chore(dicts): 从 qwerty-learner 同步最新词典目录" \
+              --body-file /tmp/sync-pr-body.md \
+              --base master \
+              --head "$BRANCH"
+          else
+            echo "Updated existing sync PR #$EXISTING"
+          fi

@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
@@ -19,6 +20,7 @@ export class DictManager {
   private readonly cacheDir: string
   private readonly fetchImpl: FetchLike
   private readonly memoryCache = new Map<string, Word[]>()
+  private cacheGeneration = 0
 
   constructor(extensionPath: string, storageDir: string, fetchImpl: FetchLike = fetch) {
     this.bundledDir = path.join(extensionPath, 'assets', 'dicts')
@@ -34,6 +36,38 @@ export class DictManager {
   public isDownloaded(dict: DictionaryResource): boolean {
     if (dict.isCustom) return true
     return fs.existsSync(this.getCachePath(dict.url))
+  }
+
+  /**
+   * Synchronously read a locally available dictionary without any network I/O.
+   * Priority: custom local file -> downloaded disk cache (preserves refreshed dicts) -> bundled fallback.
+   * Returns null if the dictionary must be downloaded online.
+   */
+  public loadLocalSync(dict: DictionaryResource): Word[] | null {
+    const cacheKey = `${dict.id}:${dict.url}`
+    if (this.memoryCache.has(cacheKey)) {
+      return this.memoryCache.get(cacheKey)!
+    }
+
+    const candidates = dict.isCustom
+      ? [dict.url]
+      : [this.getCachePath(dict.url), this.getBundledPath(dict.url)]
+
+    for (const filePath of candidates) {
+      if (!fs.existsSync(filePath)) continue
+      try {
+        const raw = fs.readFileSync(filePath, 'utf8')
+        const parsed = JSON.parse(raw.replace(/^\uFEFF/, ''))
+        const words = normalizeWordList(parsed, dict.language)
+        if (words.length > 0) {
+          this.memoryCache.set(cacheKey, words)
+          return words
+        }
+      } catch {
+        // Corrupt file — try next fallback candidate
+      }
+    }
+    return null
   }
 
   public async loadDict(
@@ -79,6 +113,7 @@ export class DictManager {
 
     // 3. On-demand download with multi-source fallback
     const effectiveSources = sources.length > 0 ? sources : DEFAULT_DICT_SOURCES
+    const gen = this.cacheGeneration
     let lastError: Error | null = null
 
     for (const base of effectiveSources) {
@@ -97,8 +132,12 @@ export class DictManager {
           throw new Error(`Empty or invalid word list returned from ${url}`)
         }
 
-        await this.writeAtomic(cachePath, rawText)
-        this.memoryCache.set(cacheKey, words)
+        if (gen === this.cacheGeneration) {
+          await this.writeAtomic(cachePath, rawText, gen)
+          if (gen === this.cacheGeneration) {
+            this.memoryCache.set(cacheKey, words)
+          }
+        }
         return words
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err))
@@ -124,6 +163,7 @@ export class DictManager {
   }
 
   public async clearCache(): Promise<void> {
+    this.cacheGeneration += 1
     this.memoryCache.clear()
     try {
       await fsp.rm(this.cacheDir, { recursive: true, force: true })
@@ -161,10 +201,19 @@ export class DictManager {
     }
   }
 
-  private async writeAtomic(filePath: string, content: string): Promise<void> {
-    await fsp.mkdir(path.dirname(filePath), { recursive: true })
-    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`
-    await fsp.writeFile(tmpPath, content, 'utf8')
-    await fsp.rename(tmpPath, filePath)
+  private async writeAtomic(filePath: string, content: string, gen: number): Promise<void> {
+    const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+    try {
+      await fsp.mkdir(path.dirname(filePath), { recursive: true })
+      await fsp.writeFile(tmpPath, content, 'utf8')
+      if (gen !== this.cacheGeneration) {
+        await fsp.unlink(tmpPath).catch(() => undefined)
+        return
+      }
+      await fsp.rename(tmpPath, filePath)
+    } catch (err) {
+      await fsp.unlink(tmpPath).catch(() => undefined)
+      throw err
+    }
   }
 }
