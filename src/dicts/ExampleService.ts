@@ -34,6 +34,17 @@ function toNullProtoMap<T>(obj: Record<string, unknown>): Record<string, T> {
   return Object.assign(Object.create(null) as Record<string, T>, obj)
 }
 
+function buildLowerIndex(map: Record<string, unknown>): Record<string, unknown> {
+  const lowerMap = Object.create(null) as Record<string, unknown>
+  for (const key of Object.keys(map)) {
+    const lower = key.toLowerCase()
+    if (lower !== key && !Object.hasOwn(map, lower) && !Object.hasOwn(lowerMap, lower)) {
+      lowerMap[lower] = map[key]
+    }
+  }
+  return lowerMap
+}
+
 function sanitizeCollocations(value: unknown): [string, string][] | undefined {
   if (!Array.isArray(value)) return undefined
   const valid: [string, string][] = []
@@ -52,15 +63,31 @@ function sanitizeCollocations(value: unknown): [string, string][] | undefined {
   return valid.length > 0 ? valid : undefined
 }
 
+function parseExampleForm(rawForm: unknown): string | string[] | undefined {
+  if (typeof rawForm === 'string') {
+    const trimmed = rawForm.trim()
+    return trimmed ? trimmed : undefined
+  }
+  if (Array.isArray(rawForm)) {
+    const parts = rawForm
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0)
+    return parts.length > 0 ? parts : undefined
+  }
+  return undefined
+}
+
 function parseWordExample(raw: unknown): WordExample | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const obj = raw as Record<string, unknown>
   if (typeof obj.en !== 'string' || typeof obj.zh !== 'string') return undefined
   if (!obj.en.trim() || !obj.zh.trim()) return undefined
+  const form = parseExampleForm(obj.form)
   return {
     en: obj.en,
     zh: obj.zh,
-    ...(typeof obj.form === 'string' && obj.form.trim() ? { form: obj.form } : {}),
+    ...(form !== undefined ? { form } : {}),
   }
 }
 
@@ -82,8 +109,8 @@ function parsePhraseExample(raw: unknown, trans: readonly string[] | undefined):
         Array.isArray(item.for) &&
         item.for.some((text) => typeof text === 'string' && meaningKey([text]) === key)
       ) {
-        const matched = parseWordExample(item)
-        if (matched) return matched
+        // Explicit match in `other` takes precedence even when it intentionally omits `en`/`zh` (negative override)
+        return parseWordExample(item)
       }
     }
   }
@@ -99,32 +126,53 @@ function parseWordNote(raw: unknown): WordNote | undefined {
   return { ...(c ? { c } : {}), ...(m ? { m } : {}) }
 }
 
+function buildHighlightRegex(piece: string): RegExp {
+  const isAsciiWord = /^[A-Za-z0-9](?:[A-Za-z0-9'\- ]*[A-Za-z0-9])?$/.test(piece)
+  return isAsciiWord
+    ? new RegExp(`\\b(${escapeRegExp(piece)})\\b`, 'gi')
+    : new RegExp(`(${escapeRegExp(piece)})`, 'gi')
+}
+
 /**
- * Bold the practiced word (or its inflected form) inside an English example sentence.
+ * Bold the practiced word (or its inflected / split-phrase form) inside an English example sentence.
  * Optionally applies an escaper (e.g. `escapeMarkdown`) to each segment around and inside the match
  * so Markdown injection is impossible even when the target word contains punctuation.
  */
 export function highlightWordInSentence(
   sentence: string,
   word: string,
-  form?: string,
+  form?: string | string[],
   escapeSegment: (s: string) => string = (s) => s,
 ): string {
   if (!sentence) return ''
-  const target = (form || word).trim()
-  if (!target) return escapeSegment(sentence)
-  const isAsciiWord = /^[A-Za-z](?:[A-Za-z0-9'\- ]*[A-Za-z0-9])?$/.test(target)
-  const pattern = isAsciiWord
-    ? new RegExp(`\\b(${escapeRegExp(target)})\\b`, 'i')
-    : new RegExp(`(${escapeRegExp(target)})`, 'i')
-  const match = pattern.exec(sentence)
-  if (!match || match.index === undefined) {
-    return escapeSegment(sentence)
+  const pieces = Array.isArray(form)
+    ? form.map((p) => p.trim()).filter((p) => p.length > 0)
+    : [(form || word).trim()].filter((p) => p.length > 0)
+  if (pieces.length === 0) return escapeSegment(sentence)
+
+  const matches: { start: number; end: number }[] = []
+  let cursor = 0
+  for (const piece of pieces) {
+    const re = buildHighlightRegex(piece)
+    re.lastIndex = cursor
+    const match = re.exec(sentence)
+    if (!match) {
+      return escapeSegment(sentence)
+    }
+    const start = match.index
+    const end = start + match[0].length
+    matches.push({ start, end })
+    cursor = end
   }
-  const before = sentence.slice(0, match.index)
-  const matched = match[0]
-  const after = sentence.slice(match.index + matched.length)
-  return `${escapeSegment(before)}**${escapeSegment(matched)}**${escapeSegment(after)}`
+
+  let output = ''
+  let pos = 0
+  for (const { start, end } of matches) {
+    output += `${escapeSegment(sentence.slice(pos, start))}**${escapeSegment(sentence.slice(start, end))}**`
+    pos = end
+  }
+  output += escapeSegment(sentence.slice(pos))
+  return output
 }
 
 /**
@@ -136,7 +184,9 @@ export class ExampleService {
   private readonly fetchImpl: FetchLike
 
   private enExamples: Record<string, unknown> | null = null
+  private enExamplesLower: Record<string, unknown> | null = null
   private enPhrases: Record<string, unknown> | null = null
+  private enPhrasesLower: Record<string, unknown> | null = null
   private enNotes: Record<string, unknown> | null = null
   private jaEntries: Record<string, unknown> | null = null
 
@@ -181,7 +231,9 @@ export class ExampleService {
           ? this.enExamples[name]
           : Object.hasOwn(this.enExamples, lower)
             ? this.enExamples[lower]
-            : undefined
+            : this.enExamplesLower && Object.hasOwn(this.enExamplesLower, lower)
+              ? this.enExamplesLower[lower]
+              : undefined
         example = parseWordExample(rawExample)
       }
       if (!example && this.enPhrases) {
@@ -189,7 +241,9 @@ export class ExampleService {
           ? this.enPhrases[name]
           : Object.hasOwn(this.enPhrases, lower)
             ? this.enPhrases[lower]
-            : undefined
+            : this.enPhrasesLower && Object.hasOwn(this.enPhrasesLower, lower)
+              ? this.enPhrasesLower[lower]
+              : undefined
         example = parsePhraseExample(rawPhrase, word.trans)
       }
 
@@ -242,11 +296,13 @@ export class ExampleService {
       if (!this.enExamples && !this.isInCooldown('en.json')) {
         this.scheduleLoad('en.json', sources, onLoaded, (data) => {
           this.enExamples = data
+          this.enExamplesLower = buildLowerIndex(data)
         })
       }
       if (!this.enPhrases && !this.isInCooldown('phrases.json')) {
         this.scheduleLoad('phrases.json', sources, onLoaded, (data) => {
           this.enPhrases = data
+          this.enPhrasesLower = buildLowerIndex(data)
         })
       }
       if (!this.enNotes && !this.isInCooldown('notes.json')) {
@@ -261,7 +317,9 @@ export class ExampleService {
     this.cacheGeneration += 1
     this.inFlight.clear()
     this.enExamples = null
+    this.enExamplesLower = null
     this.enPhrases = null
+    this.enPhrasesLower = null
     this.enNotes = null
     this.jaEntries = null
     this.failedAt.clear()

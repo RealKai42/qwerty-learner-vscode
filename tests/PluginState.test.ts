@@ -289,4 +289,79 @@ describe('PluginState', () => {
     }
     expect(state.applyInputChar('i')).toBe(-2)
   })
+
+  it('absorbs optional terminal nn without leaking a mistake into the next word or repetition', () => {
+    const jaDict: DictionaryResource = {
+      ...sampleDict,
+      id: 'japanese002-zh',
+      name: 'N5',
+      url: 'N5.json',
+      language: 'romaji',
+      languageCategory: 'ja',
+    }
+    const jaWords: Word[] = [
+      { name: 'shinbun', trans: ['报纸'], notation: '新聞(しんぶん)' },
+      { name: 'tsukue', trans: ['书桌'], notation: '机(つくえ)' },
+    ]
+    const state = new PluginState(jaDict, jaWords, createMemoryMemento(), {
+      getConfig: () => createConfig({ wordExerciseTime: 1 }),
+    })
+
+    // Type shinnbun -> completes shinbun and advances to tsukue
+    for (const ch of 'shinnbu') {
+      expect(state.applyInputChar(ch)).toBe(-1)
+    }
+    expect(state.applyInputChar('n')).toBe(-2)
+    expect(state.finishWord()).toEqual({ movedToNextWord: true, chapterCompleted: false })
+    expect(state.currentWord?.name).toBe('tsukue')
+
+    // Habitual trailing second 'n' from 'shinnbunn' is silently absorbed instead of failing on 'tsukue'
+    expect(state.applyInputChar('n')).toBe(-1)
+    expect(state.currentInput).toBe('')
+    expect(state.hasWrong).toBe(false)
+
+    // A second extra 'n' is NOT forgiven
+    expect(state.applyInputChar('n')).toBe(0)
+    state.wrongInput()
+
+    // Typing 'tsukue' proceeds cleanly
+    for (const ch of 'tsuku') {
+      expect(state.applyInputChar(ch)).toBe(-1)
+    }
+    expect(state.applyInputChar('e')).toBe(-2)
+
+    // Word starting AND ending with 'n' (nihon) repeated twice: both single-n and double-nn typists succeed
+    const repeatWords: Word[] = [{ name: 'nihon', trans: ['日本'], notation: '日本(にほん)' }]
+    const repStateSingle = new PluginState(jaDict, repeatWords, createMemoryMemento(), {
+      getConfig: () => createConfig({ wordExerciseTime: 2 }),
+    })
+    for (const ch of 'niho') expect(repStateSingle.applyInputChar(ch)).toBe(-1)
+    expect(repStateSingle.applyInputChar('n')).toBe(-2)
+    expect(repStateSingle.finishWord()).toEqual({ movedToNextWord: false, chapterCompleted: false })
+    for (const ch of 'niho') expect(repStateSingle.applyInputChar(ch)).toBe(-1)
+    expect(repStateSingle.applyInputChar('n')).toBe(-2)
+
+    const repStateDouble = new PluginState(jaDict, repeatWords, createMemoryMemento(), {
+      getConfig: () => createConfig({ wordExerciseTime: 2 }),
+    })
+    for (const ch of 'niho') expect(repStateDouble.applyInputChar(ch)).toBe(-1)
+    expect(repStateDouble.applyInputChar('n')).toBe(-2)
+    expect(repStateDouble.finishWord()).toEqual({ movedToNextWord: false, chapterCompleted: false })
+    // User types extra trailing 'n' from 'nihonn', then starts rep 2 with 'nihon'
+    expect(repStateDouble.applyInputChar('n')).toBe(-1)
+    expect(repStateDouble.applyInputChar('n')).toBe(-1)
+    expect(repStateDouble.currentInput).toBe('n')
+    for (const ch of 'iho') expect(repStateDouble.applyInputChar(ch)).toBe(-1)
+    expect(repStateDouble.applyInputChar('n')).toBe(-2)
+
+    // Genuine mistake ('x') after ambiguous 'n' is still caught as wrong
+    const repStateWrong = new PluginState(jaDict, repeatWords, createMemoryMemento(), {
+      getConfig: () => createConfig({ wordExerciseTime: 2 }),
+    })
+    for (const ch of 'niho') expect(repStateWrong.applyInputChar(ch)).toBe(-1)
+    expect(repStateWrong.applyInputChar('n')).toBe(-2)
+    repStateWrong.finishWord()
+    expect(repStateWrong.applyInputChar('n')).toBe(-1)
+    expect(repStateWrong.applyInputChar('x')).toBe(1)
+  })
 })

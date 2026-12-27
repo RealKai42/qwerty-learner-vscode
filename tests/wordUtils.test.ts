@@ -5,6 +5,7 @@ import {
   compareWord,
   escapeMarkdown,
   formatTranslationText,
+  getOptionalTrailingNasal,
   normalizeWord,
   normalizeWordList,
   sanitizeStatusBarText,
@@ -121,9 +122,21 @@ describe('wordUtils', () => {
     expect(matchRomajiInput('Shinbun', 'si', false)).toBeNull()
     expect(matchRomajiInput('Shinbun', 'Si', false)).toBe('Sinbun')
     expect(matchRomajiInput('Shinbun', 'si', true)).toBe('Sinbun')
+    // Title-case & uppercase nasal case-sensitivity checks (ignoreCase = false)
+    expect(matchRomajiInput('Nnba', 'nba', false)).toBeNull()
+    expect(matchRomajiInput('Nnba', 'Nba', false)).toBe('Nba')
+    expect(matchRomajiInput('Nba', 'Nnba', false)).toBe('Nnba')
+    expect(matchRomajiInput("N'a", 'Nna', false)).toBe('Nna')
+    expect(matchRomajiInput("N'A", 'NNA', false)).toBe('NNA')
+    expect(matchRomajiInput('NNBA', 'NBA', false)).toBe('NBA')
 
     expect(compareRomajiWord('shinbun', 'si')).toEqual({ result: -1, matchedSpelling: 'sinbun' })
     expect(compareRomajiWord('shinbun', 'sinbun')).toEqual({ result: -2, matchedSpelling: 'sinbun' })
     expect(compareRomajiWord('shinbun', 'sx')).toEqual({ result: 1, matchedSpelling: null })
+
+    expect(getOptionalTrailingNasal('shinbun', 'shinnbun', false)).toBe('n')
+    expect(getOptionalTrailingNasal('HON', 'HON', false)).toBe('N')
+    expect(getOptionalTrailingNasal('honn', 'honn', false)).toBeNull()
+    expect(getOptionalTrailingNasal('tsukue', 'tsukue', false)).toBeNull()
   })
 })

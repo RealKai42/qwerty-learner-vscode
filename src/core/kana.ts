@@ -117,6 +117,10 @@ const ROMAJI_EXPANDED_GROUPS: string[][] = romajiSpellingGroups.flatMap((spellin
   return [spellings, doubled]
 })
 
+const ROMAJI_VARIANT_ENTRIES: { variants: string[]; variant: string }[] = ROMAJI_EXPANDED_GROUPS.flatMap((variants) =>
+  variants.map((variant) => ({ variants, variant })),
+).sort((a, b) => b.variant.length - a.variant.length)
+
 /**
  * Match a romaji target against user input allowing mixed Hepburn / Kunrei-shiki / `nn` nasal spellings
  * (ported from RealKai42/qwerty-learner).
@@ -134,7 +138,19 @@ export function matchRomajiInput(target: string, input: string, ignoreCase = tru
     if (rest.startsWith("n'")) {
       const original = target.slice(offset, offset + 2)
       const n = original[0]
-      const variants = [original, n + n]
+      const isUpperN = n === n.toUpperCase() && n !== n.toLowerCase()
+      const nextChar = target[offset + 2]
+      const nextIsUpper = Boolean(nextChar && nextChar === nextChar.toUpperCase() && nextChar !== nextChar.toLowerCase())
+      const variants = [original]
+      if (isUpperN) {
+        if (nextIsUpper) {
+          variants.push('NN')
+        } else {
+          variants.push('Nn', 'NN')
+        }
+      } else {
+        variants.push('nn')
+      }
       if (!/^[aeiouy]/.test(rest.slice(2))) variants.push(n)
       tokens.push(variants)
       offset += 2
@@ -144,15 +160,23 @@ export function matchRomajiInput(target: string, input: string, ignoreCase = tru
     const nasalLength = /^nn(?=$|[^aeiouyn'])/.test(rest) ? 2 : /^n(?=$|[^aeiouy'])/.test(rest) ? 1 : 0
     if (nasalLength) {
       const original = target.slice(offset, offset + nasalLength)
-      const variants = original === original.toUpperCase() ? ['N', 'NN'] : ['n', 'nn']
+      let variants: string[]
+      if (original === original.toLowerCase()) {
+        variants = ['n', 'nn']
+      } else if (original === original.toUpperCase()) {
+        const nextChar = target[offset + nasalLength]
+        const nextIsLower = Boolean(nextChar && nextChar !== nextChar.toUpperCase() && nextChar === nextChar.toLowerCase())
+        variants = nasalLength === 1 && nextIsLower ? ['N', 'Nn', 'NN'] : ['N', 'NN']
+      } else {
+        // Title-case "Nn": preserve uppercase leading letter when ignoreCase is false
+        variants = ['Nn', 'N']
+      }
       tokens.push([original, ...variants.filter((variant) => variant !== original)])
       offset += nasalLength
       continue
     }
 
-    const group = ROMAJI_EXPANDED_GROUPS.flatMap((variants) => variants.map((variant) => ({ variants, variant })))
-      .filter(({ variant }) => target.slice(offset, offset + variant.length).toLowerCase() === variant)
-      .sort((a, b) => b.variant.length - a.variant.length)[0]
+    const group = ROMAJI_VARIANT_ENTRIES.find(({ variant }) => rest.startsWith(variant))
 
     if (group) {
       const original = target.slice(offset, offset + group.variant.length)

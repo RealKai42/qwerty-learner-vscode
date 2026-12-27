@@ -1,4 +1,10 @@
-import { compareRomajiWord, compareWord, formatTranslationText, shuffleArray } from './wordUtils'
+import {
+  compareRomajiWord,
+  compareWord,
+  formatTranslationText,
+  getOptionalTrailingNasal,
+  shuffleArray,
+} from './wordUtils'
 import { DictionaryResource, ExtensionConfig, Word } from '../typings'
 import { MementoLike, ProgressStore } from '../storage/ProgressStore'
 
@@ -29,6 +35,9 @@ export class PluginState {
   private _randomMode: boolean
   private curInput = ''
   private activeMatchedSpelling: string | null = null
+  private lastCompletedTrailingNasal: string | null = null
+  private pendingTrailingNasal: string | null = null
+  private trailingNasalShiftable: string | null = null
   private currentExerciseCount = 0
 
   private cachedSlice: {
@@ -293,18 +302,60 @@ export class PluginState {
     const word = this.currentWord
     if (!word) return -1
 
-    this.curInput += ch
     const ignoreCase = this.callbacks.getConfig().ignoreCase
-    const effectiveLanguage = word.language ?? this.dict.language
-    if (effectiveLanguage === 'romaji') {
-      const { result, matchedSpelling } = compareRomajiWord(word.name, this.curInput, ignoreCase)
-      if (matchedSpelling !== null) {
-        this.activeMatchedSpelling = matchedSpelling
+
+    // Handle optional trailing `n` from a just-completed romaji word ending in terminal `n` (e.g. `shinbun` -> `shinbunn`)
+    if (this.pendingTrailingNasal !== null && this.curInput === '') {
+      const pending = this.pendingTrailingNasal
+      this.pendingTrailingNasal = null
+      const matchesPending = ignoreCase ? ch.toLowerCase() === pending.toLowerCase() : ch === pending
+      if (matchesPending) {
+        const evalFirst = this.evaluateWordInput(word, ch, ignoreCase)
+        if (evalFirst.result >= 0) {
+          // Next word cannot start with this nasal -> silently absorb it as the previous word's second `n`
+          return -1
+        }
+        // Next word can also start with `n` (e.g. `neko` or repeating `nihon`) -> accept it, but allow
+        // retroactively attributing it to the prior word if the very next keystroke starts the new word.
+        this.curInput = ch
+        if (evalFirst.matchedSpelling !== null) {
+          this.activeMatchedSpelling = evalFirst.matchedSpelling
+        }
+        if (evalFirst.result === -2) {
+          this.lastCompletedTrailingNasal = this.computeTrailingNasal(word, this.curInput, ignoreCase)
+        } else {
+          this.trailingNasalShiftable = pending
+        }
+        return evalFirst.result
       }
-      return result
     }
-    this.activeMatchedSpelling = null
-    return compareWord(word.name, this.curInput, ignoreCase)
+
+    const shiftable = this.trailingNasalShiftable
+    this.trailingNasalShiftable = null
+
+    const candidateInput = this.curInput + ch
+    const normalEval = this.evaluateWordInput(word, candidateInput, ignoreCase)
+
+    if (normalEval.result >= 0 && shiftable !== null) {
+      // Previous keystroke was ambiguous between trailing `n` and new word's first `n`.
+      // If starting the new word fresh with `ch` succeeds, shift that earlier `n` back to the prior word.
+      const shiftedEval = this.evaluateWordInput(word, ch, ignoreCase)
+      if (shiftedEval.result < 0) {
+        this.curInput = ch
+        this.activeMatchedSpelling = shiftedEval.matchedSpelling
+        this.lastCompletedTrailingNasal =
+          shiftedEval.result === -2 ? this.computeTrailingNasal(word, this.curInput, ignoreCase) : null
+        return shiftedEval.result
+      }
+    }
+
+    this.curInput = candidateInput
+    if (normalEval.matchedSpelling !== null) {
+      this.activeMatchedSpelling = normalEval.matchedSpelling
+    }
+    this.lastCompletedTrailingNasal =
+      normalEval.result === -2 ? this.computeTrailingNasal(word, this.curInput, ignoreCase) : null
+    return normalEval.result
   }
 
   public wrongInput(): void {
@@ -320,13 +371,16 @@ export class PluginState {
    * Advance exercise count or move to next word when required repetitions are finished.
    */
   public finishWord(): { movedToNextWord: boolean; chapterCompleted: boolean } {
+    const trailingNasal = this.lastCompletedTrailingNasal
     this.clearInput()
     this.currentExerciseCount += 1
     const targetReps = Math.max(1, this.callbacks.getConfig().wordExerciseTime)
     if (this.currentExerciseCount >= targetReps) {
       const chapterCompleted = this.nextWord()
+      this.pendingTrailingNasal = trailingNasal
       return { movedToNextWord: true, chapterCompleted }
     }
+    this.pendingTrailingNasal = trailingNasal
     return { movedToNextWord: false, chapterCompleted: false }
   }
 
@@ -447,9 +501,30 @@ export class PluginState {
     return word.usphone || word.ukphone || ''
   }
 
+  private evaluateWordInput(
+    word: Word,
+    input: string,
+    ignoreCase: boolean,
+  ): { result: number; matchedSpelling: string | null } {
+    const effectiveLanguage = word.language ?? this.dict.language
+    if (effectiveLanguage === 'romaji') {
+      return compareRomajiWord(word.name, input, ignoreCase)
+    }
+    return { result: compareWord(word.name, input, ignoreCase), matchedSpelling: null }
+  }
+
+  private computeTrailingNasal(word: Word, completedInput: string, ignoreCase: boolean): string | null {
+    const effectiveLanguage = word.language ?? this.dict.language
+    if (effectiveLanguage !== 'romaji') return null
+    return getOptionalTrailingNasal(word.name, completedInput, ignoreCase)
+  }
+
   private clearInput(): void {
     this.curInput = ''
     this.activeMatchedSpelling = null
+    this.lastCompletedTrailingNasal = null
+    this.pendingTrailingNasal = null
+    this.trailingNasalShiftable = null
   }
 
   private clampChapter(value: number): number {

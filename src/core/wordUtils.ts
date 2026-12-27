@@ -83,6 +83,8 @@ export function compareWord(target: string, input: string, ignoreCase = false): 
 
 /**
  * Compare Japanese romaji word allowing mixed Hepburn / Kunrei-shiki / `nn` spellings.
+ * Designed for single-character incremental typing: on mismatch, `result` returns
+ * `Math.max(0, input.length - 1)` (the newly appended character index).
  */
 export function compareRomajiWord(
   target: string,
@@ -97,6 +99,26 @@ export function compareRomajiWord(
     return { result: -2, matchedSpelling: matched }
   }
   return { result: -1, matchedSpelling: matched }
+}
+
+/**
+ * If a completed romaji word ended in a single terminal nasal `n` whose `nn` variant is also valid
+ * (e.g., `shinbun` -> `shinbunn`), returns the optional trailing nasal character (`'n'` or `'N'`),
+ * so the typing flow can gracefully absorb a user's habitual second `n` instead of leaking it
+ * into the next word or repetition.
+ */
+export function getOptionalTrailingNasal(
+  target: string,
+  completedInput: string,
+  ignoreCase = false,
+): string | null {
+  if (matchRomajiInput(target, `${completedInput}n`, ignoreCase) !== null) {
+    return 'n'
+  }
+  if (!ignoreCase && matchRomajiInput(target, `${completedInput}N`, false) !== null) {
+    return 'N'
+  }
+  return null
 }
 
 /**
