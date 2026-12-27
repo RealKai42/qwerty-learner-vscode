@@ -8,6 +8,7 @@ out/**
 node_modules/**
 .gitignore
 .DS_Store
+AGENTS.md
 tsconfig.json
 vitest.config.ts
 esbuild.mjs

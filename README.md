@@ -3,11 +3,12 @@
   <h1>Qwerty Learner VSCode</h1>
   <p>为键盘工作者设计的单词记忆与肌肉记忆锻炼软件 · <strong>VS Code 极简摸🐟版</strong></p>
   <p>
-    <a href="https://marketplace.visualstudio.com/items?itemName=Kaiyi.qwerty-learner"><img src="https://img.shields.io/visual-studio-marketplace/v/Kaiyi.qwerty-learner?label=Marketplace&color=6366f1" alt="VS Code Marketplace" /></a>
-    <a href="https://marketplace.visualstudio.com/items?itemName=Kaiyi.qwerty-learner"><img src="https://img.shields.io/visual-studio-marketplace/i/Kaiyi.qwerty-learner?label=Installs&color=22c55e" alt="Installs" /></a>
-    <a href="https://github.com/RealKai42/qwerty-learner-vscode/releases"><img src="https://img.shields.io/github/v/release/RealKai42/qwerty-learner-vscode?label=Release" alt="GitHub Release" /></a>
-    <a href="https://github.com/RealKai42/qwerty-learner-vscode/blob/master/LICENSE"><img src="https://img.shields.io/github/license/RealKai42/qwerty-learner-vscode" alt="License" /></a>
-    <a href="https://qwerty.kaiyi.cool/"><img src="https://img.shields.io/badge/Web%20完整版-qwerty.kaiyi.cool-3b82f6" alt="Web Version" /></a>
+    <a href="https://marketplace.visualstudio.com/items?itemName=Kaiyi.qwerty-learner"><img src="https://vsmarketplacebadges.dev/version-short/Kaiyi.qwerty-learner.svg?style=flat&label=VS%20Marketplace&color=6366f1" alt="VS Marketplace Version" /></a>
+    <a href="https://marketplace.visualstudio.com/items?itemName=Kaiyi.qwerty-learner"><img src="https://vsmarketplacebadges.dev/installs-short/Kaiyi.qwerty-learner.svg?style=flat&label=Installs&color=22c55e" alt="VS Marketplace Installs" /></a>
+    <a href="https://marketplace.visualstudio.com/items?itemName=Kaiyi.qwerty-learner"><img src="https://vsmarketplacebadges.dev/rating-short/Kaiyi.qwerty-learner.svg?style=flat&label=Rating&color=f59e0b" alt="VS Marketplace Rating" /></a>
+    <a href="https://github.com/RealKai42/qwerty-learner-vscode/stargazers"><img src="https://img.shields.io/github/stars/RealKai42/qwerty-learner-vscode?style=flat&label=Stars&color=eab308" alt="GitHub Stars" /></a>
+    <a href="https://github.com/RealKai42/qwerty-learner-vscode/blob/master/LICENSE"><img src="https://img.shields.io/github/license/RealKai42/qwerty-learner-vscode?style=flat&label=License&color=64748b" alt="License" /></a>
+    <a href="https://qwerty.kaiyi.cool/"><img src="https://img.shields.io/badge/Web-qwerty.kaiyi.cool-0ea5e9?style=flat" alt="Web Version" /></a>
   </p>
 </div>
 
@@ -138,6 +139,12 @@
 
 本项目是 [Qwerty Learner](https://github.com/RealKai42/qwerty-learner) 生态的官方 VS Code 插件。如果它帮你在日常开发中顺手记住了更多单词，欢迎给仓库点个 Star，或前往 [qwerty.kaiyi.cool](https://qwerty.kaiyi.cool/) 支持开源持续维护。
 
-## 🌟 Stargazers over time
+## 🌟 Star History
 
-[![Stargazers over time](https://starchart.cc/RealKai42/qwerty-learner-vscode)](https://starchart.cc/RealKai42/qwerty-learner-vscode)
+<a href="https://star-history.com/#RealKai42/qwerty-learner-vscode&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=realkai42/qwerty-learner-vscode&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=realkai42/qwerty-learner-vscode&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=realkai42/qwerty-learner-vscode&type=Date" />
+  </picture>
+</a>
