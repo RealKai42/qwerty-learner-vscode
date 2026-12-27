@@ -1,217 +1,112 @@
 <div align=center>
-<img  src="docs/logo.png" width="200px"/>
+<img src="docs/logo.png" width="180px"/>
 </div>
 
 <h1 align="center">
- Qwerty Learner VSCode
+  Qwerty Learner VSCode
 </h1>
 
 <p align="center">
-  为键盘工作者设计的单词记忆与英语肌肉记忆锻炼软件  VSCode 摸🐟版
+  为键盘工作者设计的单词记忆与英语肌肉记忆锻炼软件 · VSCode 极简摸🐟版
 </p>
+
 <p align="center">
-  <a href="https://github.com/Kaiyiwing/qwerty-learner-vscode/blob/master/LICENSE"><img src="https://img.shields.io/github/license/KaiyiWing/qwerty-learner-vscode" alt="License"></a>
-  <a><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg"/></a>
-  <a><img src="https://img.shields.io/badge/Powered%20by-VSCode-blue"/></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=Kaiyi.qwerty-learner"><img src="https://img.shields.io/visual-studio-marketplace/v/Kaiyi.qwerty-learner?label=VS%20Code%20Marketplace" alt="VS Code Marketplace"></a>
+  <a href="https://open-vsx.org/extension/Kaiyi/qwerty-learner"><img src="https://img.shields.io/open-vsx/v/Kaiyi/qwerty-learner?label=Open%20VSX" alt="Open VSX"></a>
+  <a href="https://github.com/RealKai42/qwerty-learner-vscode/blob/master/LICENSE"><img src="https://img.shields.io/github/license/RealKai42/qwerty-learner-vscode" alt="License"></a>
+  <a href="https://qwerty.kaiyi.cool/"><img src="https://img.shields.io/badge/Web%20Version-qwerty.kaiyi.cool-blue" alt="Web Version"></a>
 </p>
 
 <div align=center>
-<img  src="docs/Screenshot.png"/>
+<img src="docs/Screenshot.png"/>
 </div>
 
 ## 💡 演示
 
 <div align=center>
-<img  src="docs/typing.gif"/>
+<img src="docs/typing.gif"/>
 </div>
 
 ## 📸 安装
 
-[VSCode Plugin Market](https://marketplace.visualstudio.com/items?itemName=Kaiyi.qwerty-learner)
+- **VS Code**：[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=Kaiyi.qwerty-learner)
+- **Cursor / Windsurf / Trae / Antigravity / VSCodium**：[Open VSX Registry](https://open-vsx.org/extension/Kaiyi/qwerty-learner)
+- **网页完整版**：[qwerty.kaiyi.cool](https://qwerty.kaiyi.cool/)（支持完整例句、文章练习、数据统计与社区赞赏）
 
-<br/>
+## ✨ v0.4 核心特性
 
-本项目为 [Qwerty Learner](https://github.com/Kaiyiwing/qwerty-learner) 的 VSCode 插件版本，访问原始项目获得更好的体验。
+- **极简摸鱼状态栏**：全部信息紧凑展示在编辑器底部状态栏，鼠标悬停单词可查看完整释义、音标与错词次数。
+- **无痕按键拦截**：默认在启动练习时动态拦截 VS Code `type` 命令——**不修改当前文件、不产生未保存星号、不污染 `Ctrl+Z` 撤销栈**，并完整兼容 `.ipynb` Notebook；若与 VSCodeVim 等插件冲突将自动平滑降级。
+- **同步主站 620+ 词库（按需拉取 + 离线缓存）**：涵盖四六级、考研、雅思、托福、多邻国、新课本、编程 API、日语/德语等全量词典，含完整词性标注；按需下载并本地缓存，同时支持导入本地自定义 `.json` 词库。
+- **零崩溃跨平台发音与按键音**：彻底移除原生 `.node` 二进制依赖，原生适配 Windows / macOS (Apple Silicon & Intel) / Linux / Remote SSH / WSL，支持英语/日语/德语等多语种发音与本地 MP3 音频缓存。
+- **按词典独立记进度 + 错词本复习**：每本词典独立保存进度；自动记录输错单词并支持查看错词本与一键开启「错词复习模式」。
 
-## ✨ 实现原理
+## ⌨️ 快捷键
 
-因为 VSC 没有提供对 Keypress 的回调，所以实现上使用了较为取巧的方式，监听用户当前输入文档的改变，然后删除用户输入。 用户可以在任意代码、文档页面开启软件进行英语打字练习，插件会自动删除用户输入的文字，不会对文档内容造成影响。
+除启停快捷键外，以下快捷键仅在**已启动 Qwerty Learner 练习时**生效，绝不干扰日常写代码（所有命令均可于 VS Code 快捷键设置中自定义）：
 
-目前存在的 Bug，在用户输入速度较快(特别是同时按下多个键)时，可能会导致删除不完全，用户自行删除输入即可。
+| 功能 | Windows / Linux | macOS |
+| :--- | :--- | :--- |
+| 启动 / 暂停练习 | `Shift + Alt + Q` | `Ctrl + Shift + Q` |
+| 上一个 / 下一个单词 | `←` / `→` | `←` / `→` |
+| 复制当前单词 | `↑` | `↑` |
+| 重新播放发音 | `↓` | `↓` |
+| 上一章 / 下一章 | `Alt + ←` / `Alt + →` | `Ctrl + Alt + ←` / `Ctrl + Alt + →` |
+| 显隐单词（默写模式） | `Alt + V` | `Ctrl + Alt + V` |
+| 显隐中文释义 | `Alt + T` | `Ctrl + Alt + T` |
+| 显隐音标 | `Alt + P` | `Ctrl + Alt + P` |
+| 章节循环模式 | `Shift + Alt + C` | `Ctrl + Shift + C` |
 
-## 🎛 使用说明
+## 🎛 常用命令
 
-### 一键启动
+打开命令面板（Mac `Cmd + Shift + P` / Win `Ctrl + Shift + P`），输入 `Qwerty` 即可看到全部命令：
 
-**Mac** `Control + Shift + Q`
+- `Qwerty Learner: Start / Pause` — 启动或暂停练习
+- `Qwerty Learner: Change Dictionary` — 切换词典（支持中文名、英文名与常见别名如「红宝书」「多邻国」「雅思」检索）
+- `Qwerty Learner: Change Chapter` — 切换章节
+- `Qwerty Learner: Toggle Word Visibility (Dictation Mode)` — 开启/关闭默写模式
+- `Qwerty Learner: Toggle Read-Only Mode` — 只读模式（定时自动换词，不影响正常写代码）
+- `Qwerty Learner: Toggle Random Word Order` — 章节内随机给词
+- `Qwerty Learner: Open Wrong Words Book` — 打开 Markdown 错词本
+- `Qwerty Learner: Practice Wrong Words` — 进入错词复习模式
+- `Qwerty Learner: Refresh Current Dictionary Cache` / `Clear Downloaded Dictionaries & Audio Cache` — 刷新或清理本地缓存
 
-**Win** `Shift + Alt + Q`
+## ⚙️ 常用配置
 
-可以在任意文档中使用快捷键启动，启动后插件将屏蔽用户对文档的输入，只需关注状态栏上的单词即可。
+在 VS Code 设置中搜索 `qwerty-learner` 即可调整：
 
-**⚠️ 切记需关闭中文输入法**，目前插件在开启中文输入法会有 Bug，待修复
+- `qwerty-learner.inputMode`：按键拦截模式（`auto` / `typeCommand` / `documentEdit`，默认 `auto`）
+- `qwerty-learner.keySound`：是否开启键盘音（默认 `true`）
+- `qwerty-learner.voiceType`：英语口音（`us` / `uk` / `close`，非英语词典自动匹配对应语种）
+- `qwerty-learner.phonetic`：状态栏音标（`us` / `uk` / `close`）
+- `qwerty-learner.showTranslation`：是否默认显示释义（默认 `true`）
+- `qwerty-learner.chapterLength`：每章单词数（默认 `20`）
+- `qwerty-learner.wordExerciseTime`：每个单词重复练习次数（默认 `1`）
+- `qwerty-learner.random`：是否章节内随机给词（默认 `false`）
+- `qwerty-learner.chapterCycle`：是否章节循环（默认 `false`）
+- `qwerty-learner.ignoreCase`：比对输入时是否忽略大小写（默认 `false`）
+- `qwerty-learner.customDictPaths`：本地自定义 `.json` 词典文件或目录路径列表
+- `qwerty-learner.dictSources`：在线拉取词典的镜像源列表（按顺序自动兜底）
 
-### 章节、词典选择
+### 自定义本地词库格式
 
-打开 VSCode 命令面板，通过 “Qwerty” 前缀过滤，即可发现插件内置的命令。
-
-<div align=center>
-<img  src="docs/command.png"/>
-</div>
-
-- Change Chapter 可以切换章节
-- Change Dictionary 可以切换字典
-- Start/Pause 可以开关插件，功能等价于一键启动快捷键
-- Toggle Word Visibility 切换是否展示单词（默写模式）
-- Toggle Read Only Mode 开关只读模式
-- Toggle Chapter Cycle Mode 章节循环模式
-
-命令面板快捷键  
-Mac: `cmd + shift + p`  
-Win: `ctrl + shift + p`
-
-### 快捷配置
-
-这里列出了用于启用/禁用章节循环模式的快捷键配置。章节循环模式默认情况下是禁用的。
-
-- **Mac**: 使用键盘快捷键 `Control + Shift + C` 可以启用/禁用章节循环模式。
-- **Win**: 使用键盘快捷键 `Shift + Alt + C` 可以启用/禁用章节循环模式。
-
-### 进阶配置
-
-可以在设置面板查找关键字 “Qwerty” 修改设置
+本地 `.json` 文件遵循与 [Qwerty Learner](https://github.com/RealKai42/qwerty-learner) 一致的格式：
 
 ```json
-"qwerty-learner.highlightWrongColor": {
-  "type": "string",
-  "default": "#EE3D11",
-  "description": "输入错误时单词的颜色"
-},
-"qwerty-learner.highlightWrongDelay": {
-  "type": "number",
-  "default": 400,
-  "description": "输入错误时清空输入的延迟时间"
-},
-"qwerty-learner.keySound": {
-  "type": "boolean",
-  "default": true,
-  "description": "是否开启键盘音"
-},
-"qwerty-learner.phonetic": {
-  "type": "string",
-  "enum": [
-    "us",
-    "uk",
-    "close"
-  ],
-  "default": "close",
-  "description": "是否开启音标"
-},
-"qwerty-learner.chapterLength": {
-  "type": "integer",
-  "default": 20,
-  "minimum": 1,
-  "maximum": 100,
-  "description": "每个章节包含的单词数量"
-},
-"qwerty-learner.wordExerciseTime": {
-  "type": "integer",
-  "default": 1,
-  "minimum": 1,
-  "maximum": 100,
-  "description": "每个单词的练习次数"
-},
-"qwerty-learner.readOnlyInterval": {
-  "type": "number",
-  "default": 5000,
-  "description": "只读模式中单词切换间隔时间(ms)"
-},
-"qwerty-learner.voiceType": {
-  "type": "string",
-  "enum": [
-    "us",
-    "uk",
-    "close"
-  ],
-  "default": "us",
-  "description": "是否开启发音"
-},
-"qwerty-learner.placeholder": {
-  "type": "string",
-  "enum": [
-    "_",
-    "*",
-    "-",
-    ""
-  ],
-  "default": "-",
-  "description": "未输入时的占位符，空表示无占位符（仅当wordVisibility === true时生效）"
-},
-"qwerty-learner.random": {
-  "type": "boolean",
-  "default": false,
-  "description": "是否章节内单词顺序随机"
-},
-"qwerty-learner.chapterCycle": {
-  "type": "boolean",
-  "default": false,
-  "description": "是否章节循环"
-}
+[
+  {
+    "name": "ephemeral",
+    "trans": ["adj. 短暂的；朝生暮死的"],
+    "usphone": "ɪ'femərəl",
+    "ukphone": "ɪ'femərəl"
+  }
+]
 ```
 
-## 📕 词库列表
+## ❤️ 支持项目
 
-- CET-4
-- CET-6
-- GMAT
-- GRE
-- IELTS
-- 考研
-- 专四
-- 专八
-- 高考 3500 词
-- SAT
-- TOEFL
-- 商务英语
-- BEC
-- Coder Dict
-- JS: Array
-- JS: Date
-- JS: Global
-- JS: Map & Set
-- JS: Math
-- JS: Number
-- JS: Object
-- JS: Promise
-- JS: String
-- Python: Built-in
-- Python: array
-- Python: date
-- Python: file
-- Python: class
-- Python: set
-- Python: math
-- Python: string
-- Python: system
-- Java: ArrayList
-- Java: Character
-- Java: Hashmap
-- Java: LinkedList
-- Java: String
-- Java: StringBuffer
-- Linux
-- C#: List API
-- 新概念英语-1
-- 新概念英语-2
-- 新概念英语-3
-- 新概念英语-4
-- SAT en-en
-- Essential Words
-- Essential Words
-- suffix word
-- word roots1
-- ...
+如果 Qwerty Learner 对你的工作和学习有帮助，欢迎给仓库点个 Star，或前往 [qwerty.kaiyi.cool](https://qwerty.kaiyi.cool/) 了解更多与支持开源维护。
 
 ## 🌟 Stargazers over time
 
-[![Stargazers over time](https://starchart.cc/Kaiyiwing/qwerty-learner-vscode)](https://starchart.cc/Kaiyiwing/qwerty-learner-vscode)
+[![Stargazers over time](https://starchart.cc/RealKai42/qwerty-learner-vscode)](https://starchart.cc/RealKai42/qwerty-learner-vscode)

@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.4.0). Defaults to v<package.json version>.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate version matches tag
+        id: version
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG_NAME="${{ inputs.tag }}"
+            if [ -z "$TAG_NAME" ]; then
+              TAG_NAME="v${PKG_VERSION}"
+            fi
+          fi
+          if [ "$TAG_NAME" != "v${PKG_VERSION}" ]; then
+            echo "ERROR: Tag ($TAG_NAME) does not match package.json version (v${PKG_VERSION})"
+            exit 1
+          fi
+          echo "tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version=${PKG_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Run quality checks
+        run: npm run check
+
+      - name: Package VSIX
+        run: |
+          npm run package
+          VSIX=$(ls -1 *.vsix | head -n 1)
+          echo "vsix=${VSIX}" >> "$GITHUB_OUTPUT"
+        id: pkg
+
+      - name: Publish to VS Code Marketplace
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -z "$VSCE_PAT" ]; then
+            echo "::warning::VSCE_PAT secret is not set; skipping VS Code Marketplace publish."
+            exit 0
+          fi
+          npx @vscode/vsce publish --packagePath "${{ steps.pkg.outputs.vsix }}" -p "$VSCE_PAT"
+
+      - name: Publish to Open VSX Registry
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "::warning::OVSX_PAT secret is not set; skipping Open VSX publish."
+            exit 0
+          fi
+          npx --yes ovsx publish "${{ steps.pkg.outputs.vsix }}" -p "$OVSX_PAT"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.version.outputs.tag }}" "${{ steps.pkg.outputs.vsix }}" \
+            --title "Qwerty Learner VSCode ${{ steps.version.outputs.tag }}" \
+            --generate-notes

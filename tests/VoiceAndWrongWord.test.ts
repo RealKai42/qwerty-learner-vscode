@@ -1,0 +1,105 @@
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AudioPlayer } from '../src/audio/AudioPlayer'
+import { VoiceService } from '../src/audio/VoiceService'
+import { shouldIgnoreDocumentScheme } from '../src/input/schemeFilter'
+import { WrongWordStore } from '../src/storage/WrongWordStore'
+
+const tempDirs: string[] = []
+
+function makeTempDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qwerty-misc-test-'))
+  tempDirs.push(dir)
+  return dir
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+describe('WrongWordStore', () => {
+  it('persists, sorts by wrong count, handles phrases with spaces, and exports markdown (Issue #81)', async () => {
+    const dir = makeTempDir()
+    const store = new WrongWordStore(dir)
+
+    store.record({ name: 'outdoor swimming pool', trans: ['露天游泳池'], usphone: 'puːl' }, 'ielts', 'IELTS')
+    store.record({ name: 'ephemeral', trans: ['adj. 短暂的 | 朝生暮死的'] }, 'gre', 'GRE')
+    store.record({ name: 'ephemeral', trans: ['adj. 短暂的 | 朝生暮死的'] }, 'gre', 'GRE')
+    await store.save()
+
+    // Reload from disk in a fresh instance
+    const reloaded = new WrongWordStore(dir)
+    const list = reloaded.list()
+    expect(list).toHaveLength(2)
+    expect(list[0].name).toBe('ephemeral')
+    expect(list[0].wrongCount).toBe(2)
+    expect(list[1].name).toBe('outdoor swimming pool')
+    expect(list[1].wrongCount).toBe(1)
+
+    const md = reloaded.formatAsMarkdown()
+    expect(md).toContain('**ephemeral**')
+    expect(md).toContain('**outdoor swimming pool**')
+    expect(md).toContain('adj. 短暂的 \\| 朝生暮死的')
+
+    await reloaded.clear()
+    expect(reloaded.size()).toBe(0)
+  })
+})
+
+describe('VoiceService', () => {
+  it('caches MP3 audio on disk, rejects HTML errors, and falls back from Japanese notation to romaji', async () => {
+    const dir = makeTempDir()
+    const playedFiles: string[] = []
+    const fakePlayer = {
+      playVoice: (filePath: string) => playedFiles.push(filePath),
+      stopVoice: vi.fn(),
+      playKey: vi.fn(),
+      dispose: vi.fn(),
+    } as unknown as AudioPlayer
+
+    const mp3Payload = Buffer.alloc(512, 0x49)
+    const fetchSpy = vi.fn(async (url: string | URL | Request) => {
+      const s = String(url)
+      if (s.includes(encodeURIComponent('ラケット'))) {
+        return new Response('<html>not found</html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        })
+      }
+      return new Response(mp3Payload, {
+        status: 200,
+        headers: { 'content-type': 'audio/mpeg' },
+      })
+    })
+    const mockFetch = fetchSpy as unknown as typeof fetch
+
+    const voice = new VoiceService(dir, fakePlayer, 50, mockFetch)
+    await voice.play({ name: 'raketto', trans: ['球拍'], notation: 'ラケット' }, 'romaji', 'us')
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    expect(playedFiles).toHaveLength(1)
+    expect(fs.existsSync(playedFiles[0])).toBe(true)
+
+    fetchSpy.mockClear()
+    await voice.play({ name: 'cancel', trans: ['取消'] }, 'en', 'us')
+    await voice.play({ name: 'cancel', trans: ['取消'] }, 'en', 'us')
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('InputInterceptor scheme filter', () => {
+  it('allows Jupyter notebook cells (.ipynb, Issue #85) while ignoring non-editor schemes', () => {
+    expect(shouldIgnoreDocumentScheme('file')).toBe(false)
+    expect(shouldIgnoreDocumentScheme('untitled')).toBe(false)
+    expect(shouldIgnoreDocumentScheme('vscode-notebook-cell')).toBe(false)
+    expect(shouldIgnoreDocumentScheme('vscode-remote')).toBe(false)
+    expect(shouldIgnoreDocumentScheme('vscode-userdata')).toBe(true)
+    expect(shouldIgnoreDocumentScheme('output')).toBe(true)
+    expect(shouldIgnoreDocumentScheme('git')).toBe(true)
+  })
+})

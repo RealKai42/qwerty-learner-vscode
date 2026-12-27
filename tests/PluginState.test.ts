@@ -1,0 +1,197 @@
+import { describe, expect, it } from 'vitest'
+import { PluginState, WRONG_WORDS_DICT_ID } from '../src/core/PluginState'
+import { MementoLike } from '../src/storage/ProgressStore'
+import { DictionaryResource, ExtensionConfig, Word } from '../src/typings'
+
+function createMemoryMemento(initial: Record<string, unknown> = {}): MementoLike & { store: Record<string, unknown> } {
+  const store: Record<string, unknown> = { ...initial }
+  return {
+    store,
+    get<T>(key: string, defaultValue?: T): T {
+      return (key in store ? store[key] : defaultValue) as T
+    },
+    update(key: string, value: unknown) {
+      store[key] = value
+    },
+  }
+}
+
+function createConfig(overrides: Partial<ExtensionConfig> = {}): ExtensionConfig {
+  return {
+    inputMode: 'auto',
+    keySound: true,
+    voiceType: 'us',
+    phonetic: 'us',
+    showTranslation: true,
+    chapterLength: 2,
+    wordExerciseTime: 1,
+    highlightWrongColor: '#EE3D11',
+    highlightWrongDelay: 400,
+    readOnlyInterval: 5000,
+    placeholder: '-',
+    random: false,
+    chapterCycle: false,
+    ignoreCase: false,
+    dictSources: [],
+    customDictPaths: [],
+    audioCacheLimitMB: 50,
+    ...overrides,
+  }
+}
+
+const sampleDict: DictionaryResource = {
+  id: 'cet4',
+  name: 'CET-4',
+  description: '四级',
+  category: '中国考试',
+  tags: ['大学英语'],
+  url: 'CET4_T.json',
+  length: 5,
+  language: 'en',
+  languageCategory: 'en',
+}
+
+const sampleWords: Word[] = [
+  { name: 'alpha', trans: ['n. 阿尔法'], usphone: 'ˈælfə', ukphone: 'ˈælfə' },
+  { name: 'beta', trans: ['n. 贝塔'], usphone: 'ˈbeɪtə', ukphone: 'ˈbiːtə' },
+  { name: 'gamma', trans: ['n. 伽马'], usphone: 'ˈɡæmə' },
+  { name: 'delta', trans: ['n. 德尔塔'], usphone: 'ˈdeltə' },
+  { name: 'epsilon', trans: ['n. 艾普西隆'] },
+]
+
+describe('PluginState', () => {
+  it('shows translation by default and toggles cleanly (fixes inverted translationVisible)', () => {
+    const memento = createMemoryMemento()
+    const cfg = createConfig()
+    const state = new PluginState(sampleDict, sampleWords, memento, { getConfig: () => cfg })
+
+    expect(state.translationVisible).toBe(true)
+    expect(state.getTranslationBarText()).toBe('n. 阿尔法')
+
+    state.toggleTranslation()
+    expect(state.translationVisible).toBe(false)
+    expect(state.getTranslationBarText()).toBe('$(eye)')
+  })
+
+  it('migrates legacy single-slot progress and tracks per-dictionary progress independently', () => {
+    const memento = createMemoryMemento({ dictKey: 'cet4', chapter: 1, order: 1 })
+    const cfg = createConfig()
+    const state = new PluginState(sampleDict, sampleWords, memento, { getConfig: () => cfg })
+
+    expect(state.chapter).toBe(1)
+    expect(state.order).toBe(1)
+    expect(state.currentWord?.name).toBe('delta')
+
+    const otherDict: DictionaryResource = { ...sampleDict, id: 'cet6', name: 'CET-6', url: 'CET6_T.json' }
+    state.setDictionary(otherDict, sampleWords)
+    expect(state.chapter).toBe(0)
+    expect(state.order).toBe(0)
+
+    state.nextWord()
+    expect(state.order).toBe(1)
+
+    // Switch back to cet4 -> restores chp 1 order 1
+    state.setDictionary(sampleDict, sampleWords)
+    expect(state.chapter).toBe(1)
+    expect(state.order).toBe(1)
+  })
+
+  it('handles typing completion, repetitions, chapter cycle, and prev/next navigation', () => {
+    const memento = createMemoryMemento()
+    const cfg = createConfig({ wordExerciseTime: 2 })
+    const state = new PluginState(sampleDict, sampleWords, memento, { getConfig: () => cfg })
+
+    for (const ch of 'alph') {
+      expect(state.applyInputChar(ch)).toBe(-1)
+    }
+    expect(state.applyInputChar('a')).toBe(-2)
+    expect(state.finishWord()).toEqual({ movedToNextWord: false, chapterCompleted: false })
+    expect(state.currentWord?.name).toBe('alpha')
+
+    for (const ch of 'alpha') {
+      state.applyInputChar(ch)
+    }
+    expect(state.finishWord()).toEqual({ movedToNextWord: true, chapterCompleted: false })
+    expect(state.currentWord?.name).toBe('beta')
+
+    // Enable chapter cycle -> finishing last word in chapter stays on chapter 0
+    state.toggleChapterCycleMode()
+    state.nextWord()
+    expect(state.chapter).toBe(0)
+    expect(state.order).toBe(0)
+
+    // Disable chapter cycle -> advances to chapter 1
+    state.toggleChapterCycleMode()
+    state.nextWord()
+    state.nextWord()
+    expect(state.chapter).toBe(1)
+    expect(state.order).toBe(0)
+
+    // prevWord at start of chapter 1 wraps back to last word of chapter 0
+    state.prevWord()
+    expect(state.chapter).toBe(0)
+    expect(state.order).toBe(1)
+
+    // prevChapter / nextChapter
+    state.nextChapter()
+    expect(state.chapter).toBe(1)
+    state.prevChapter()
+    expect(state.chapter).toBe(0)
+    state.prevChapter()
+    expect(state.chapter).toBe(2)
+  })
+
+  it('invalidates cached wordList and clamps order when chapterLength or random changes', () => {
+    const memento = createMemoryMemento()
+    const cfg = createConfig({ chapterLength: 2 })
+    const state = new PluginState(sampleDict, sampleWords, memento, { getConfig: () => cfg })
+
+    state.chapter = 2 // only 1 word ("epsilon")
+    expect(state.totalChapters).toBe(3)
+    expect(state.currentWord?.name).toBe('epsilon')
+
+    // Increase chapterLength to 5 -> only 1 chapter now, chapter must clamp to 0
+    cfg.chapterLength = 5
+    state.onConfigChanged()
+    expect(state.totalChapters).toBe(1)
+    expect(state.chapter).toBe(0)
+    expect(state.wordList).toHaveLength(5)
+  })
+
+  it('renders dictation placeholder only when wordVisibility is false', () => {
+    const memento = createMemoryMemento()
+    const cfg = createConfig({ placeholder: '_' })
+    const state = new PluginState(sampleDict, sampleWords, memento, { getConfig: () => cfg })
+
+    expect(state.getWordBarText()).toBe('alpha')
+    expect(state.getInputBarText()).toBe('')
+
+    state.wordVisibility = false
+    expect(state.getWordBarText()).toBe('$(eye-closed)')
+    expect(state.getInputBarText()).toBe('_____')
+
+    state.applyInputChar('a')
+    state.applyInputChar('l')
+    expect(state.getInputBarText()).toBe('al___')
+  })
+
+  it('does not overwrite normal progress when practicing wrong words', () => {
+    const memento = createMemoryMemento()
+    const cfg = createConfig()
+    const state = new PluginState(sampleDict, sampleWords, memento, { getConfig: () => cfg })
+
+    state.chapter = 1
+    state.order = 1
+
+    const wrongDict: DictionaryResource = { ...sampleDict, id: WRONG_WORDS_DICT_ID, name: '错词本复习' }
+    state.setDictionary(wrongDict, [sampleWords[0], sampleWords[1]], { restoreProgress: false })
+    expect(state.isWrongWordsMode).toBe(true)
+    expect(state.chapter).toBe(0)
+    expect(state.order).toBe(0)
+
+    state.nextWord()
+    // Original cet4 progress remains untouched
+    expect(state.getProgress('cet4').chapter).toBe(1)
+    expect(state.getProgress('cet4').order).toBe(1)
+  })
+})

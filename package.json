@@ -2,73 +2,136 @@
   "name": "qwerty-learner",
   "displayName": "Qwerty Learner",
   "description": "为 Coder 设计的单词记忆与英语肌肉记忆锻炼软件 摸🐟版",
-  "version": "0.3.9",
+  "version": "0.4.0",
   "publisher": "kaiyi",
   "icon": "docs/logo.png",
   "engines": {
-    "vscode": "^1.75.0"
+    "vscode": "^1.85.0"
   },
+  "extensionKind": [
+    "ui"
+  ],
   "license": "MIT",
   "keywords": [
     "英语",
     "单词",
     "记忆",
     "打字",
-    "摸鱼"
+    "摸鱼",
+    "vocabulary",
+    "typing"
   ],
   "categories": [
+    "Education",
     "Other"
   ],
   "bugs": {
-    "url": "https://github.com/Kaiyiwing/qwerty-learner-vscode/issues"
+    "url": "https://github.com/RealKai42/qwerty-learner-vscode/issues"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Kaiyiwing/qwerty-learner-vscode/"
+    "url": "https://github.com/RealKai42/qwerty-learner-vscode.git"
   },
-  "homepage": "https://github.com/Kaiyiwing/qwerty-learner-vscode",
+  "homepage": "https://github.com/RealKai42/qwerty-learner-vscode",
   "scripts": {
-    "pretest": "yarn run compile && yarn run lint",
-    "lint": "eslint src --ext ts",
-    "test": "node ./out/test/runTest.js",
-    "vscode:prepublish": "webpack --mode production",
-    "compile": "webpack --mode development",
-    "watch": "webpack --mode development --watch",
-    "test-compile": "tsc -p ./",
-    "vsce:publish": "vsce package"
+    "vscode:prepublish": "npm run build",
+    "build": "node esbuild.mjs --production",
+    "compile": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "sync:dicts": "node scripts/sync-dicts.mjs",
+    "package": "vsce package --no-dependencies",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build"
   },
-  "main": "./dist/index",
-  "activationEvents": [
-    "onCommand:qwerty-learner.start",
-    "onCommand:qwerty-learner.changeChapter",
-    "onCommand:qwerty-learner.changeDict",
-    "onCommand:qwerty-learner.toggleChapterCycle"
-  ],
+  "main": "./dist/index.js",
   "contributes": {
     "commands": [
       {
         "command": "qwerty-learner.start",
-        "title": "Qwerty Learner Start/Pause"
-      },
-      {
-        "command": "qwerty-learner.changeChapter",
-        "title": "Qwerty Learner Change Chapter"
+        "title": "Qwerty Learner: Start / Pause"
       },
       {
         "command": "qwerty-learner.changeDict",
-        "title": "Qwerty Learner Change Dictionary"
+        "title": "Qwerty Learner: Change Dictionary"
+      },
+      {
+        "command": "qwerty-learner.changeChapter",
+        "title": "Qwerty Learner: Change Chapter"
+      },
+      {
+        "command": "qwerty-learner.prevChapter",
+        "title": "Qwerty Learner: Previous Chapter"
+      },
+      {
+        "command": "qwerty-learner.nextChapter",
+        "title": "Qwerty Learner: Next Chapter"
+      },
+      {
+        "command": "qwerty-learner.prevWord",
+        "title": "Qwerty Learner: Previous Word"
+      },
+      {
+        "command": "qwerty-learner.nextWord",
+        "title": "Qwerty Learner: Next Word"
+      },
+      {
+        "command": "qwerty-learner.playVoice",
+        "title": "Qwerty Learner: Play Pronunciation"
+      },
+      {
+        "command": "qwerty-learner.copyWord",
+        "title": "Qwerty Learner: Copy Current Word"
       },
       {
         "command": "qwerty-learner.toggleWordVisibility",
-        "title": "Qwerty Learner Toggle Word Visibility"
+        "title": "Qwerty Learner: Toggle Word Visibility (Dictation Mode)"
+      },
+      {
+        "command": "qwerty-learner.toggleTranslation",
+        "title": "Qwerty Learner: Toggle Translation Visibility"
+      },
+      {
+        "command": "qwerty-learner.togglePhonetic",
+        "title": "Qwerty Learner: Toggle Phonetic Visibility"
+      },
+      {
+        "command": "qwerty-learner.toggleDicName",
+        "title": "Qwerty Learner: Toggle Dictionary Name Visibility"
       },
       {
         "command": "qwerty-learner.toggleReadOnlyMode",
-        "title": "Qwerty Learner Toggle Read Only Mode"
+        "title": "Qwerty Learner: Toggle Read-Only Mode"
       },
       {
         "command": "qwerty-learner.toggleChapterCycleMode",
-        "title": "Qwerty Learner Change chapter Cycle Mode"
+        "title": "Qwerty Learner: Toggle Chapter Cycle Mode"
+      },
+      {
+        "command": "qwerty-learner.toggleRandomMode",
+        "title": "Qwerty Learner: Toggle Random Word Order"
+      },
+      {
+        "command": "qwerty-learner.openWrongWords",
+        "title": "Qwerty Learner: Open Wrong Words Book"
+      },
+      {
+        "command": "qwerty-learner.practiceWrongWords",
+        "title": "Qwerty Learner: Practice Wrong Words"
+      },
+      {
+        "command": "qwerty-learner.clearWrongWords",
+        "title": "Qwerty Learner: Clear Wrong Words Book"
+      },
+      {
+        "command": "qwerty-learner.refreshDictCache",
+        "title": "Qwerty Learner: Refresh Current Dictionary Cache"
+      },
+      {
+        "command": "qwerty-learner.clearCache",
+        "title": "Qwerty Learner: Clear Downloaded Dictionaries & Audio Cache"
       }
     ],
     "keybindings": [
@@ -82,16 +145,91 @@
         "command": "qwerty-learner.toggleChapterCycleMode",
         "key": "shift+alt+c",
         "mac": "ctrl+shift+c",
-        "when": "editorTextFocus"
+        "when": "editorTextFocus && qwertyLearner.active"
+      },
+      {
+        "command": "qwerty-learner.prevWord",
+        "key": "left",
+        "when": "editorTextFocus && qwertyLearner.active && !qwertyLearner.readOnly"
+      },
+      {
+        "command": "qwerty-learner.nextWord",
+        "key": "right",
+        "when": "editorTextFocus && qwertyLearner.active && !qwertyLearner.readOnly"
+      },
+      {
+        "command": "qwerty-learner.copyWord",
+        "key": "up",
+        "when": "editorTextFocus && qwertyLearner.active && !qwertyLearner.readOnly"
+      },
+      {
+        "command": "qwerty-learner.playVoice",
+        "key": "down",
+        "when": "editorTextFocus && qwertyLearner.active && !qwertyLearner.readOnly"
+      },
+      {
+        "command": "qwerty-learner.toggleWordVisibility",
+        "key": "alt+v",
+        "mac": "ctrl+alt+v",
+        "when": "editorTextFocus && qwertyLearner.active"
+      },
+      {
+        "command": "qwerty-learner.toggleTranslation",
+        "key": "alt+t",
+        "mac": "ctrl+alt+t",
+        "when": "editorTextFocus && qwertyLearner.active"
+      },
+      {
+        "command": "qwerty-learner.togglePhonetic",
+        "key": "alt+p",
+        "mac": "ctrl+alt+p",
+        "when": "editorTextFocus && qwertyLearner.active"
+      },
+      {
+        "command": "qwerty-learner.prevChapter",
+        "key": "alt+left",
+        "mac": "ctrl+alt+left",
+        "when": "editorTextFocus && qwertyLearner.active"
+      },
+      {
+        "command": "qwerty-learner.nextChapter",
+        "key": "alt+right",
+        "mac": "ctrl+alt+right",
+        "when": "editorTextFocus && qwertyLearner.active"
       }
     ],
     "configuration": {
       "title": "Qwerty Learner",
       "properties": {
+        "qwerty-learner.inputMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "typeCommand",
+            "documentEdit"
+          ],
+          "enumDescriptions": [
+            "优先使用无痕 type 命令拦截，与 Vim 等插件冲突时自动降级为文档编辑模式",
+            "始终使用无痕 type 命令拦截（不修改文档、不污染撤销栈）",
+            "使用传统文档编辑拦截模式（写入后自动删除）"
+          ],
+          "default": "auto",
+          "description": "按键输入拦截模式"
+        },
         "qwerty-learner.keySound": {
           "type": "boolean",
           "default": true,
           "description": "是否开启键盘音"
+        },
+        "qwerty-learner.voiceType": {
+          "type": "string",
+          "enum": [
+            "us",
+            "uk",
+            "close"
+          ],
+          "default": "us",
+          "description": "英语单词发音口音（非英语词典会自动使用对应语种发音）"
         },
         "qwerty-learner.phonetic": {
           "type": "string",
@@ -100,14 +238,19 @@
             "uk",
             "close"
           ],
-          "default": "close",
-          "description": "是否开启音标"
+          "default": "us",
+          "description": "状态栏音标显示（美式 / 英式 / 关闭）"
+        },
+        "qwerty-learner.showTranslation": {
+          "type": "boolean",
+          "default": true,
+          "description": "是否默认显示释义"
         },
         "qwerty-learner.chapterLength": {
           "type": "integer",
           "default": 20,
           "minimum": 1,
-          "maximum": 100,
+          "maximum": 200,
           "description": "每个章节包含的单词数量"
         },
         "qwerty-learner.wordExerciseTime": {
@@ -120,27 +263,19 @@
         "qwerty-learner.highlightWrongColor": {
           "type": "string",
           "default": "#EE3D11",
-          "description": "输入错误时单词的颜色"
+          "description": "输入错误时状态栏输入区域的颜色"
         },
         "qwerty-learner.highlightWrongDelay": {
           "type": "number",
           "default": 400,
-          "description": "输入错误时清空输入的延迟时间"
+          "minimum": 0,
+          "description": "输入错误时清空输入的延迟时间（毫秒）"
         },
         "qwerty-learner.readOnlyInterval": {
           "type": "number",
           "default": 5000,
-          "description": "只读模式中单词切换间隔时间(ms)"
-        },
-        "qwerty-learner.voiceType": {
-          "type": "string",
-          "enum": [
-            "us",
-            "uk",
-            "close"
-          ],
-          "default": "us",
-          "description": "是否开启发音"
+          "minimum": 500,
+          "description": "只读模式中单词切换间隔时间（毫秒）"
         },
         "qwerty-learner.placeholder": {
           "type": "string",
@@ -151,33 +286,62 @@
             ""
           ],
           "default": "-",
-          "description": "未输入时的占位符，空表示无占位符（仅当wordVisibility === true时生效）"
+          "description": "默写模式（隐藏单词）下未输入字符的占位符，留空则不显示占位符"
         },
         "qwerty-learner.random": {
           "type": "boolean",
           "default": false,
           "description": "是否章节内单词顺序随机"
+        },
+        "qwerty-learner.chapterCycle": {
+          "type": "boolean",
+          "default": false,
+          "description": "是否默认开启章节循环模式"
+        },
+        "qwerty-learner.ignoreCase": {
+          "type": "boolean",
+          "default": false,
+          "description": "比对输入时是否忽略大小写"
+        },
+        "qwerty-learner.dictSources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "https://qwerty.kaiyi.cool/dicts",
+            "https://cdn.jsdelivr.net/gh/RealKai42/qwerty-learner@master/public/dicts",
+            "https://raw.githubusercontent.com/RealKai42/qwerty-learner/master/public/dicts"
+          ],
+          "description": "在线按需拉取词典的基础 URL 列表（按顺序尝试并自动兜底）"
+        },
+        "qwerty-learner.customDictPaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "本地自定义词典路径列表（支持单个 .json 文件或包含 .json 词典的文件夹路径）"
+        },
+        "qwerty-learner.audioCacheLimitMB": {
+          "type": "integer",
+          "default": 50,
+          "minimum": 5,
+          "maximum": 500,
+          "description": "本地发音音频缓存上限（MB）"
         }
       }
     }
   },
   "devDependencies": {
-    "@types/lodash": "^4.14.168",
-    "@types/node": "^12.11.7",
-    "@types/vscode": "^1.53.0",
-    "@typescript-eslint/eslint-plugin": "^4.14.1",
-    "@typescript-eslint/parser": "^4.14.1",
-    "eslint": "^7.19.0",
-    "eslint-plugin-prettier": "^3.3.1",
-    "typescript": "^4.1.3",
-    "vscode-test": "^1.5.0"
-  },
-  "dependencies": {
-    "lodash": "^4.17.21",
-    "node-loader": "^2.0.0",
-    "node-wav-player": "^0.2.0",
-    "ts-loader": "^8.0.17",
-    "webpack": "^5.21.2",
-    "webpack-cli": "^4.5.0"
+    "@eslint/js": "^9.22.0",
+    "@types/node": "^20.17.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.3.2",
+    "esbuild": "^0.25.1",
+    "eslint": "^9.22.0",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.1",
+    "vitest": "^3.0.9"
   }
 }
