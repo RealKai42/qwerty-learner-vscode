@@ -2,7 +2,7 @@
   "name": "qwerty-learner",
   "displayName": "Qwerty Learner",
   "description": "为 Coder 设计的单词记忆与英语肌肉记忆锻炼软件 摸🐟版",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "publisher": "kaiyi",
   "icon": "docs/logo.png",
   "galleryBanner": {

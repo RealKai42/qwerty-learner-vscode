@@ -2,6 +2,11 @@
 
 本文件记录 **Qwerty Learner VSCode** 插件各版本的重点更新内容。
 
+## [0.5.2] - 2026-12-27
+
+### 发布渠道扩展
+- **正式上线 Open VSX Registry**：同步发布至 [Open VSX](https://open-vsx.org/extension/kaiyi/qwerty-learner)，支持 Cursor、Windsurf、Trae、Antigravity、VSCodium 等兼容编辑器直接搜索安装；同步在 README 补充 Open VSX 版本徽章与安装入口。
+
 ## [0.5.1] - 2026-12-27
 
 ### 新增特性
