@@ -4,6 +4,7 @@
   <p>为键盘工作者设计的单词记忆与肌肉记忆锻炼软件 · <strong>VS Code 极简摸🐟版</strong></p>
   <p>
     <a href="https://marketplace.visualstudio.com/items?itemName=kaiyi.qwerty-learner"><img src="https://vsmarketplacebadges.dev/version-short/kaiyi.qwerty-learner.svg?style=flat&amp;label=VS%20Marketplace&amp;color=6366f1" alt="VS Marketplace Version" /></a>
+    <a href="https://open-vsx.org/extension/kaiyi/qwerty-learner"><img src="https://img.shields.io/open-vsx/v/kaiyi/qwerty-learner?style=flat&amp;label=Open%20VSX&amp;color=a855f7" alt="Open VSX Version" /></a>
     <a href="https://marketplace.visualstudio.com/items?itemName=kaiyi.qwerty-learner"><img src="https://vsmarketplacebadges.dev/installs-short/kaiyi.qwerty-learner.svg?style=flat&amp;label=Installs&amp;color=22c55e" alt="VS Marketplace Installs" /></a>
     <a href="https://marketplace.visualstudio.com/items?itemName=kaiyi.qwerty-learner"><img src="https://vsmarketplacebadges.dev/rating-short/kaiyi.qwerty-learner.svg?style=flat&amp;label=Rating&amp;color=f59e0b" alt="VS Marketplace Rating" /></a>
     <a href="https://github.com/RealKai42/qwerty-learner-vscode/stargazers"><img src="https://img.shields.io/github/stars/RealKai42/qwerty-learner-vscode?style=flat&amp;label=Stars&amp;color=eab308" alt="GitHub Stars" /></a>
@@ -34,7 +35,9 @@
 
 ## 🚀 3 步快速上手
 
-1. **安装插件**：在 VS Code 扩展商店搜索 `Qwerty Learner` 安装，或访问 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=kaiyi.qwerty-learner)。
+1. **安装插件**：
+   - **VS Code**：在扩展商店搜索 `Qwerty Learner` 安装，或访问 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=kaiyi.qwerty-learner)；
+   - **Cursor / Windsurf / Trae / Antigravity / VSCodium 等**：在扩展商店搜索 `Qwerty Learner` 安装，或访问 [Open VSX Registry](https://open-vsx.org/extension/kaiyi/qwerty-learner)。
 2. **一键启动**：在任意编辑器窗口按 **`Ctrl + Shift + Q`（macOS）** 或 **`Shift + Alt + Q`（Windows/Linux）** 启动/暂停练习（建议切换至英文输入法）。
 3. **切换词典 / 章节**：按 `Cmd/Ctrl + Shift + P` 打开命令面板，输入 `Qwerty` 即可选择词典（支持中文名、英文名及「红宝书」「多邻国」「雅思」等别名搜索）。
 
